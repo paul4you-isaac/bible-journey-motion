@@ -1,0 +1,14 @@
+{
+  "name": "bible-journey-motion",
+  "description": "성경 여정을 고도 그래프와 3D 위성 지형 지도로 보여 주는 모션 그래픽 플러그인",
+  "owner": {
+    "name": "paul4you-isaac"
+  },
+  "plugins": [
+    {
+      "name": "bible-journey-motion",
+      "source": "./",
+      "description": "성경 여정을 고도 그래프와 3D 위성 지형 지도가 함께 움직이는 3분 영상으로 만드는 스킬."
+    }
+  ]
+}

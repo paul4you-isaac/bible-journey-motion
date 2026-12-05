@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>성경 여정 — 고도와 지도</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="stage">
+  <section id="left">
+    <div id="veil"></div>
+    <div class="kicker"><span>성경 지형 단면</span><span>지형으로 읽는 여정</span></div>
+    <h1 data-t="title"></h1>
+    <p class="sub" data-t="subtitle"></p>
+    <div id="readout">
+      <div id="dayText"></div>
+      <div id="caption"></div>
+      <div class="nums">
+        <div><small>해발</small><b id="elev">350</b><i>m</i></div>
+        <div><small>누적 거리</small><b id="dist">0.0</b><i>km</i></div>
+      </div>
+    </div>
+    <canvas id="chart" width="1360" height="760"></canvas>
+    <ol id="stops"></ol>
+    <p class="src" data-t="source"></p>
+  </section>
+  <section id="right">
+    <div id="stars"><div class="dots"></div><div class="moon"></div></div>
+    <canvas id="gl"></canvas>
+    <div id="nightTint"></div>
+    <div id="labels"></div>
+    <div id="dayBadge"><i class="ico"></i><div><b class="d"></b><span class="tod"></span></div></div>
+    <div id="compass"><div class="needle">N</div></div>
+    <div id="mapTitle"><b data-t="title"></b><span data-t="subtitle"></span></div>
+    <div id="strip"><canvas id="stripChart" width="3680" height="480"></canvas></div>
+    <div id="credit" data-t="credit"></div>
+  </section>
+  <div id="endcard"><p></p><span data-t="verseRef"></span></div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

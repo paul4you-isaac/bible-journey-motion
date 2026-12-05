@@ -1,0 +1,16 @@
+{
+ "snapPx": 22,
+ "smooth": 9,
+ "legs": [
+  {
+   "from": "바빌론",
+   "to": "라카",
+   "river": "Euphrates"
+  },
+  {
+   "from": "라카",
+   "to": "하란",
+   "river": "Balikh"
+  }
+ ]
+}

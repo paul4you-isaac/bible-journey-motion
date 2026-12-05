@@ -1,0 +1,102 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+body { font-family: "Apple SD Gothic Neo", "Nanum Gothic", sans-serif; color: #2b2620; }
+#stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+
+/* ---------- left: altitude panel ---------- */
+#left {
+  position: absolute; left: 0; top: 0; width: 760px; height: 1080px; padding: 56px 52px 40px;
+  background: radial-gradient(120% 80% at 30% 20%, #fbf6ea 0%, #f3ebda 70%, #ece2cd 100%);
+  border-right: 1px solid #c9b996; z-index: 3;
+}
+.kicker { display: flex; justify-content: space-between; font-size: 19px; font-weight: 600; color: var(--ink2);
+  border-top: 2px solid var(--ink); padding-top: 14px; letter-spacing: .02em; }
+h1 { font-family: "Nanum Myeongjo", "AppleMyungjo", serif; font-weight: 800; font-size: 54px; letter-spacing: -.02em;
+  margin-top: 22px; color: var(--ink); }
+.sub { font-size: 22px; color: var(--ink2); margin-top: 8px; }
+#readout { margin-top: 34px; padding: 22px 0 18px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+#caption { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: 30px; color: var(--accent); min-height: 42px; }
+.nums { display: flex; gap: 46px; margin-top: 14px; }
+.nums div { display: flex; align-items: baseline; gap: 8px; }
+.nums small { font-size: 18px; color: var(--ink2); margin-right: 6px; }
+.nums b { font-size: 64px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.nums i { font-style: normal; font-size: 24px; color: var(--ink2); }
+#chart { width: 680px; height: 380px; margin-top: 18px; display: block; }
+#stops { list-style: none; display: grid; grid-template-columns: 1fr 1fr; column-gap: 34px; row-gap: 2px; margin-top: 14px; }
+#stops li { display: flex; align-items: center; gap: 10px; font-size: 19px; padding: 6px 0; border-bottom: 1px solid var(--line);
+  color: var(--mute); transition: none; }
+#stops li .n { width: 26px; height: 26px; border-radius: 50%; background: #c7b9a0; color: #fff; font-size: 15px; font-weight: 700;
+  display: grid; place-items: center; flex: none; }
+#stops li .t { flex: 1; font-weight: 700; }
+#stops li .v { font-size: 16px; font-variant-numeric: tabular-nums; }
+#stops li.done { color: var(--ink); }
+#stops li.done .n { background: #8e2f20; }
+#stops li.now { color: var(--accent); }
+#stops li.now .n { background: #8e2f20; box-shadow: 0 0 0 4px rgba(142,47,32,.22); }
+.src { position: absolute; left: 52px; right: 52px; bottom: 30px; font-size: 13px; color: var(--ink2); line-height: 1.45; }
+
+/* ---------- right: 3D map ---------- */
+#right { position: absolute; left: 760px; top: 0; width: 1160px; height: 1080px; overflow: hidden;
+  background: linear-gradient(#9dbbd6 0%, #c9d8e2 38%, #e9e3d4 60%, #e9e3d4 100%); }
+#gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#labels { position: absolute; inset: 0; pointer-events: none; }
+.lab { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; }
+.stop { display: flex; flex-direction: column; align-items: center; }
+.stop .chip { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 22px;
+  background: rgba(251,246,234,.94); box-shadow: 0 4px 14px rgba(0,0,0,.35); font-weight: 800; font-size: 22px; color: #2b2620; }
+.stop .chip .n { width: 28px; height: 28px; border-radius: 50%; background: #8e2f20; color: #fff; font-size: 16px; display: grid; place-items: center; }
+.stop .stem { width: 2px; height: 34px; background: rgba(251,246,234,.95); box-shadow: 0 0 4px rgba(0,0,0,.5); }
+.geo { transform: translate(-50%, -50%); font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: 24px; color: #fff;
+  letter-spacing: .25em; text-shadow: 0 1px 6px rgba(0,0,0,.85), 0 0 2px rgba(0,0,0,.9); }
+.geo.water { color: #d8efff; font-style: italic; }
+.pin { transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; }
+.pin .tag { padding: 7px 14px; border-radius: 8px; background: #8e2f20; color: #fff; font-weight: 800; font-size: 22px;
+  font-variant-numeric: tabular-nums; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
+.pin .tag small { font-weight: 600; font-size: 15px; opacity: .85; margin-right: 6px; }
+.pin .stem { width: 3px; background: linear-gradient(#8e2f20, rgba(142,47,32,0)); }
+.sea { transform: translate(-50%, -50%); font-size: 16px; font-weight: 700; color: #e6f6ff; text-shadow: 0 1px 4px rgba(0,30,60,.9); }
+#compass { position: absolute; right: 34px; top: 34px; width: 64px; height: 64px; border-radius: 50%;
+  background: rgba(251,246,234,.9); box-shadow: 0 4px 12px rgba(0,0,0,.3); }
+#compass .needle { position: absolute; inset: 0; display: grid; place-items: start center; font-weight: 800; font-size: 17px; color: #8e2f20; padding-top: 6px; }
+#compass .needle::after { content: ""; position: absolute; left: 50%; top: 26px; width: 0; height: 0; transform: translateX(-50%);
+  border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 22px solid #8e2f20; }
+#credit { position: absolute; right: 18px; bottom: 12px; font-size: 13px; color: rgba(255,255,255,.85); text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+#mapTitle, #strip { display: none; }
+
+/* ---------- integrated mode: 3D full frame + profile strip ---------- */
+body.integrated #left { display: none; }
+body.integrated #right { left: 0; width: 1920px; }
+body.integrated #mapTitle { display: block; position: absolute; left: 56px; top: 48px; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.7); }
+body.integrated #mapTitle b { display: block; font-family: "Nanum Myeongjo", serif; font-weight: 800; font-size: 52px; }
+body.integrated #mapTitle span { font-size: 22px; opacity: .92; }
+body.integrated #strip { display: block; position: absolute; left: 40px; right: 40px; bottom: 36px; height: 240px; border-radius: 14px;
+  background: rgba(247,241,228,.9); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+body.integrated #stripChart { width: 100%; height: 100%; display: block; }
+body.integrated #credit { bottom: 6px; }
+
+#endcard { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; z-index: 5; opacity: 0;
+  background: rgba(30,24,18,.55); color: #fbf6ea; }
+#endcard p { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: var(--verse-size, 36px); line-height: 1.6; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+#endcard span { margin-top: 18px; font-size: 24px; letter-spacing: .1em; opacity: .9; }
+
+/* ---------- day / night ---------- */
+#left { --ink: #26211b; --ink2: #6b5f4d; --accent: #8e2f20; --line: #cdbf9f; --mute: #9b8f7b; }
+#left > * { position: relative; z-index: 1; }
+#left > .src { position: absolute; }
+#left > #veil { position: absolute; inset: 0; z-index: 0; opacity: 0;
+  background: radial-gradient(120% 80% at 30% 15%, #26314b 0%, #171f33 70%, #10172a 100%); }
+#dayText { font-size: 19px; font-weight: 700; color: var(--ink2); letter-spacing: .04em; margin-bottom: 8px; }
+#stars { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+#stars .dots { position: absolute; left: 0; top: 0; width: 1px; height: 1px; border-radius: 50%; }
+#stars .moon { position: absolute; right: 150px; top: 70px; width: 46px; height: 46px; border-radius: 50%;
+  background: #f4f1e4; box-shadow: 0 0 30px 8px rgba(244,241,228,.35); }
+#nightTint { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: #0d1a3a; mix-blend-mode: multiply; }
+#dayBadge { position: absolute; left: 34px; top: 34px; display: flex; align-items: center; gap: 14px; padding: 10px 22px 10px 12px;
+  border-radius: 40px; background: rgba(251,246,234,.92); box-shadow: 0 6px 18px rgba(0,0,0,.3); color: #2b2620; }
+#dayBadge b { display: block; font-size: 26px; font-weight: 800; line-height: 1.1; }
+#dayBadge span { font-size: 17px; font-weight: 600; color: #7a6d58; }
+#dayBadge .ico { width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle, #ffd36a 0 45%, #f4a93a 46% 52%, rgba(244,169,58,0) 53%); }
+#dayBadge.nightb { background: rgba(18,25,42,.88); color: #ece5d6; }
+#dayBadge.nightb span { color: #a9b2c6; }
+#dayBadge.nightb .ico { background: none; box-shadow: inset -9px 4px 0 0 #f4f1e4; transform: rotate(-20deg); }
+body.integrated #dayBadge { top: 150px; left: 56px; }

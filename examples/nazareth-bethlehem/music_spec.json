@@ -1,0 +1,12 @@
+{"duration": 180, "mood": "soft", "bpm": 80, "key": "D", "minor": true,
+ "global_styles": ["warm contemplative Middle Eastern acoustic journey", "oud and ney flute", "soft frame drum", "gentle string pad", "instrumental"],
+ "negative_styles": ["vocals", "choir singing words", "electronic beats", "epic trailer braams"],
+ "sections": [
+  {"name": "Before Dawn", "start": 0, "energy": 0.2, "style": "solo ney flute over a quiet drone"},
+  {"name": "Setting Out", "start": 12, "energy": 0.45, "style": "oud melody enters with a light walking frame drum"},
+  {"name": "The Valley", "start": 60, "energy": 0.5, "style": "strings pad joins, steady walking pulse"},
+  {"name": "Long Road", "start": 96, "energy": 0.4, "style": "drum thins out, oud and ney trade phrases"},
+  {"name": "The Climb", "start": 132, "energy": 0.8, "style": "strings rise, deeper drums, sense of effort and ascent"},
+  {"name": "Arrival", "start": 156, "energy": 0.6, "style": "warm resolution, full but gentle"},
+  {"name": "Holy Night", "start": 168, "energy": 0.25, "style": "drums drop out, soft ney and strings, peaceful"}],
+ "ending": "soft sustained chord that rings out"}

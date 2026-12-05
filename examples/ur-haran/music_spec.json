@@ -1,0 +1,12 @@
+{"duration": 180, "mood": "soft", "bpm": 80, "key": "D", "minor": true,
+ "global_styles": ["ancient Mesopotamian atmosphere", "oud, lyre and ney flute", "low drone and soft frame drum", "wide desert, slow caravan journey", "instrumental"],
+ "negative_styles": ["vocals", "choir singing words", "electronic beats", "epic trailer braams"],
+ "sections": [
+  {"name": "Ur", "start": 0, "energy": 0.2, "style": "solo lyre over a low drone"},
+  {"name": "Along the River", "start": 12, "energy": 0.45, "style": "oud melody with a slow caravan frame drum"},
+  {"name": "The Long Plain", "start": 48, "energy": 0.5, "style": "ney flute joins, steady unhurried pulse"},
+  {"name": "Desert and River", "start": 96, "energy": 0.4, "style": "drum thins, oud and ney trade phrases"},
+  {"name": "Northward", "start": 132, "energy": 0.65, "style": "strings pad rises, gentle sense of arrival"},
+  {"name": "Haran", "start": 156, "energy": 0.5, "style": "warm resolution"},
+  {"name": "Settled", "start": 168, "energy": 0.25, "style": "drums drop out, soft lyre and drone"}],
+ "ending": "soft sustained chord that rings out"}

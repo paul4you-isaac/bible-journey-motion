@@ -1,0 +1,517 @@
+import * as THREE from 'three';
+import { Line2 } from '../node_modules/three/examples/jsm/lines/Line2.js';
+import { LineGeometry } from '../node_modules/three/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from '../node_modules/three/examples/jsm/lines/LineMaterial.js';
+import { J } from './journey.js';
+
+const MODE = new URLSearchParams(location.search).get('mode') || 'split';
+if (MODE === 'integrated') document.body.classList.add('integrated');
+
+const FPS = 30;
+const EX = J.ex;                       // vertical exaggeration
+// J.nights = null: one continuous walk with short pauses at the named stops (long journeys).
+// J.nights = { ends: [km, ...] }: walk by day, darken and stop for each night (journeys of a few days).
+const NIGHTS = J.nights || null;
+const DUSK = NIGHTS?.dusk ?? 1.2, NIGHT = NIGHTS?.night ?? 2.6, DAWN = NIGHTS?.dawn ?? 1.2;
+const FLAT = J.flatGrade ?? 0.02;     // |grade| below this reads as flat ground
+const T = { introEnd: 4.5, flyEnd: 8, total: J.seconds || 180 };
+// arrival comes DUSK seconds before journeyEnd in both modes (a short settle before the camera pulls out)
+T.endIn = T.total - 5.6; T.pullEnd = T.endIn - 0.4; T.journeyEnd = T.pullEnd - 6; T.arrive = T.journeyEnd - DUSK;
+export const TOTAL_FRAMES = Math.round(T.total * FPS);
+const CAPTIONS = J.captions;
+const GEO = J.geo;
+
+const $ = (s) => document.querySelector(s);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smooth = (t) => t * t * (3 - 2 * t);
+const easeIO = (t) => 0.5 - 0.5 * Math.cos(Math.PI * clamp(t, 0, 1));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+async function loadJSON(u) { return (await fetch(u)).json(); }
+function loadImage(u) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; }); }
+
+let R, M, Hgt, DW, DH, HC, mPerPx;
+let amb, sunL, moonL, P = {}, phase = [];
+let renderer, scene, camera, terrain, lineDone, lineGlow, lineAll, curtain, curtainEdge, marker, halo;
+let routeW = [], cumKm = [], cam = [], kmAt = [];
+const labels = {};
+
+function heightPx(x, y) {      // bilinear terrain height (metres) at DEM pixel coords
+  x = clamp(x, 0, DW - 1.001); y = clamp(y, 0, DH - 1.001);
+  const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * DW + x0;
+  return Hgt[i] * (1 - fx) * (1 - fy) + Hgt[i + 1] * fx * (1 - fy) + Hgt[i + DW] * (1 - fx) * fy + Hgt[i + DW + 1] * fx * fy;
+}
+const yOf = (m) => (m / mPerPx) * EX;
+const toWorld = (x, y, lift = 0) => new THREE.Vector3(x - DW / 2, yOf(heightPx(x, y)) + lift, y - HC / 2);
+function lonlatPx(lat, lon) {
+  const z = M.dem.z, r = lat * Math.PI / 180;
+  const x = (lon + 180) / 360 * 2 ** z, y = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z;
+  return [(x - M.dem.x0) * 256, (y - M.dem.y0) * 256];
+}
+
+function fillText() {           // page text comes from journey.js
+  document.title = `${J.title} — 고도와 지도`;
+  document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = J[el.dataset.t] ?? ''; });
+  if (J.verseSize) document.documentElement.style.setProperty('--verse-size', J.verseSize + 'px');
+  const v = $('#endcard p'); v.textContent = '';
+  (J.verse || []).forEach((line, i, a) => {
+    v.append((i === 0 ? '“' : '') + line + (i === a.length - 1 ? '”' : ''));
+    if (i < a.length - 1) v.append(document.createElement('br'));
+  });
+}
+
+async function init() {
+  fillText();
+  [R, M] = await Promise.all([loadJSON('../data/route.json'), loadJSON('../data/mosaic.json')]);
+  const [demImg, satImg] = await Promise.all([loadImage('../data/dem.png'), loadImage('../data/sat.jpg')]);
+  DW = demImg.width; DH = demImg.height; mPerPx = R.mPerPx;
+  HC = Math.floor(satImg.height / 2);           // satellite mosaic is 2x DEM resolution; crop terrain to it
+  const c = document.createElement('canvas'); c.width = DW; c.height = DH;
+  const cx = c.getContext('2d', { willReadFrequently: true }); cx.drawImage(demImg, 0, 0);
+  const px = cx.getImageData(0, 0, DW, DH).data;
+  Hgt = new Float32Array(DW * DH);
+  for (let i = 0; i < DW * DH; i++) Hgt[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768;
+
+  const glc = $('#gl');
+  const W = glc.clientWidth, H = glc.clientHeight;
+  renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0xd6dde0, 1400, 4200);
+  camera = new THREE.PerspectiveCamera(36, W / H, 2, 9000);
+
+  // terrain mesh
+  const step = 2, nx = Math.floor((DW - 1) / step) + 1, nz = Math.floor((HC - 1) / step) + 1;
+  const pos = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, x = i * step, y = j * step;
+    pos[k * 3] = x - DW / 2; pos[k * 3 + 1] = yOf(Hgt[y * DW + x]); pos[k * 3 + 2] = y - HC / 2;
+    uv[k * 2] = (x + 0.5) / DW; uv[k * 2 + 1] = 1 - (y + 0.5) / HC;
+  }
+  const idx = new Uint32Array((nx - 1) * (nz - 1) * 6); let n = 0;
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = j * nx + i, b = a + 1, d = a + nx, e = d + 1;
+    idx[n++] = a; idx[n++] = d; idx[n++] = b; idx[n++] = b; idx[n++] = d; idx[n++] = e;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
+  const sc = document.createElement('canvas'); sc.width = satImg.width; sc.height = HC * 2;
+  const sx = sc.getContext('2d'); sx.drawImage(satImg, 0, 0);
+  const haze = (x0, y0, x1, y1, w, h) => { const gr = sx.createLinearGradient(x0, y0, x1, y1);
+    gr.addColorStop(0, 'rgba(206,214,218,.85)'); gr.addColorStop(1, 'rgba(206,214,218,0)'); sx.fillStyle = gr; return gr; };
+  const E = 150, SW = sc.width, SH = sc.height;
+  haze(0, 0, E, 0); sx.fillRect(0, 0, E, SH); haze(SW, 0, SW - E, 0); sx.fillRect(SW - E, 0, E, SH);
+  haze(0, 0, 0, E); sx.fillRect(0, 0, SW, E); haze(0, SH, 0, SH - E); sx.fillRect(0, SH - E, SW, E);
+  const tex = new THREE.CanvasTexture(sc); tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.needsUpdate = true;
+  terrain = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex }));
+  scene.add(terrain);
+  amb = new THREE.AmbientLight(0xffffff, 2.3); scene.add(amb);
+  sunL = new THREE.DirectionalLight(0xfff2e0, 2.2); sunL.position.set(-600, 900, -500); scene.add(sunL);
+  moonL = new THREE.DirectionalLight(0x9fb4ff, 0); moonL.position.set(400, 900, -500); scene.add(moonL);
+  buildStars();
+
+  // route in world space
+  for (let i = 0; i < R.pts.length; i += 2) {
+    const [x, y] = R.pts[i]; routeW.push(toWorld(x, y, 0.8)); cumKm.push(R.km[i]);
+  }
+  const last = R.pts.length - 1;
+  if ((last % 2) !== 0) { routeW.push(toWorld(...R.pts[last], 0.8)); cumKm.push(R.km[last]); }
+  const flat = routeW.flatMap((v) => [v.x, v.y, v.z]);
+  const res = new THREE.Vector2(W, H);
+  const mkLine = (width, color, opacity, dashed) => {
+    const lg = new LineGeometry(); lg.setPositions(flat);
+    const lm = new LineMaterial({ color, linewidth: width, transparent: true, opacity, resolution: res, dashed,
+      dashSize: 5, gapSize: 4, depthTest: true });
+    const l = new Line2(lg, lm); if (dashed) l.computeLineDistances(); l.renderOrder = 3; scene.add(l); return l;
+  };
+  lineAll = mkLine(3, 0xfffaf0, 0.75, true);
+  lineGlow = mkLine(16, 0xff7a3d, 0.28, false);
+  lineDone = mkLine(6, 0xd8402a, 1, false);
+
+  // sea-level curtain: from route up to 0 m where the path runs below sea level
+  const cp = [], ci = [];
+  routeW.forEach((v, i) => {
+    const below = v.y < 0;
+    cp.push(v.x, below ? v.y : 0, v.z, v.x, 0, v.z);
+    if (i > 0) { const a = (i - 1) * 2; ci.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  });
+  const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); cg.setIndex(ci);
+  curtain = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: 0x4aa8ff, transparent: true, opacity: 0.33,
+    side: THREE.DoubleSide, depthWrite: false, fog: false }));
+  curtain.renderOrder = 2; scene.add(curtain);
+  const eg = new LineGeometry(); eg.setPositions(routeW.flatMap((v) => [v.x, 0, v.z]));
+  curtainEdge = new Line2(eg, new LineMaterial({ color: 0xbfe4ff, linewidth: 2, transparent: true, opacity: 0.9, resolution: res }));
+  curtainEdge.renderOrder = 3; scene.add(curtainEdge);
+
+  // marker + halo
+  marker = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const rim = new THREE.Mesh(new THREE.SphereGeometry(1.45, 24, 16), new THREE.MeshBasicMaterial({ color: 0xb8321f }));
+  rim.renderOrder = 4; marker.add(rim); marker.renderOrder = 5; scene.add(marker);
+  const hc = document.createElement('canvas'); hc.width = hc.height = 128;
+  const hx = hc.getContext('2d'), grd = hx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,170,110,0.9)'); grd.addColorStop(0.35, 'rgba(255,110,60,0.45)'); grd.addColorStop(1, 'rgba(255,90,40,0)');
+  hx.fillStyle = grd; hx.fillRect(0, 0, 128, 128);
+  halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(hc), depthTest: false, transparent: true, blending: THREE.AdditiveBlending }));
+  halo.renderOrder = 6; scene.add(halo);
+
+  buildLabels(); buildStopList(); planTimeline();
+  window.TOTAL_FRAMES = TOTAL_FRAMES; window.FLY_END = T.flyEnd;
+  window.renderFrame = renderFrame;
+  window.DBG = () => ({ km: kmAt, a: cam.map((c) => c.a || 0), n: phase.map((p) => p.n), d: phase.map((p) => p.d), w: phase.map((p) => !!p.walk) });
+  renderFrame(0);
+  window.ready = true;
+}
+
+// ---------------- timeline ----------------
+function planTimeline() {
+  // per-frame: km, day index, nightness n (0 day .. 1 night), sun arc sArc (0 sunrise .. 1 sunset), time-of-day label
+  // effort per km grows on steep ground: Tobler speed, exaggerated so the change reads on screen
+  const STEP = 0.1, EK = [], EE = []; let acc = 0;
+  for (let k = 0; k <= J.total + 1e-9; k += STEP) {
+    const kk = Math.min(k, J.total); EK.push(kk); EE.push(acc);
+    acc += STEP * Math.pow(5.04 / toblerKmh(gradeAtKm(kk + STEP / 2) * J.paceGain), 1.8);
+  }
+  const effortAt = (k) => { const i = clamp(k / STEP, 0, EK.length - 1), a = Math.floor(i); return lerp(EE[a], EE[Math.min(a + 1, EE.length - 1)], i - a); };
+  const kmAtEffort = (e) => { let lo = 0, hi = EE.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (EE[m] <= e) lo = m; else hi = m; }
+    return lerp(EK[lo], EK[hi], EE[hi] === EE[lo] ? 0 : (e - EE[lo]) / (EE[hi] - EE[lo])); };
+  const effTotal = effortAt(J.total);
+  const blocks = []; let t = T.flyEnd;
+  if (NIGHTS) {                     // day walks end at NIGHTS.ends[d]; dusk, night, dawn in between
+    const ends = NIGHTS.ends, walkTotal = T.arrive - T.flyEnd - (ends.length - 1) * (DUSK + NIGHT + DAWN);
+    let k0 = 0;
+    ends.forEach((k1, d) => {
+      const e0 = effortAt(k0), e1 = effortAt(k1), dur = (e1 - e0) / effTotal * walkTotal;
+      blocks.push({ kind: 'walk', t0: t, t1: t + dur, e0, e1, d }); t += dur;
+      blocks.push({ kind: 'dusk', t0: t, t1: t + DUSK, k: k1, d }); t += DUSK;
+      if (d === ends.length - 1) { blocks.push({ kind: 'night', t0: t, t1: 1e9, k: k1, d }); return; }
+      blocks.push({ kind: 'night', t0: t, t1: t + NIGHT, k: k1, d }); t += NIGHT;
+      blocks.push({ kind: 'dawn', t0: t, t1: t + DAWN, k: k1, d: d + 1 }); t += DAWN;
+      k0 = k1;
+    });
+  } else {                          // one walk, short holds at the named stops
+    const K = R.stops.map((x) => x.km);
+    const walkTotal = T.arrive - T.flyEnd - (K.length - 2) * J.stopHold;
+    for (let i = 0; i < K.length - 1; i++) {
+      const e0 = effortAt(K[i]), e1 = effortAt(K[i + 1]), dur = (e1 - e0) / effTotal * walkTotal;
+      blocks.push({ kind: 'walk', t0: t, t1: t + dur, e0, e1 }); t += dur;
+      if (i < K.length - 2) { blocks.push({ kind: 'hold', t0: t, t1: t + J.stopHold, k: K[i + 1] }); t += J.stopHold; }
+    }
+    blocks.push({ kind: 'hold', t0: t, t1: 1e9, k: K[K.length - 1] });
+  }
+  for (let f = 0; f < TOTAL_FRAMES; f++) {
+    const tt = f / FPS;
+    let ph;
+    if (tt < T.flyEnd) {
+      if (NIGHTS) {                 // pre-dawn over the overview, sunrise during the fly-in
+        const u = smooth(clamp((tt - 0.8) / 6.4, 0, 1));
+        ph = { km: 0, d: 0, n: 0.85 * (1 - u), sArc: 0.1 * u, tod: u < 0.6 ? '새벽' : '아침' };
+      } else ph = { km: 0 };
+    } else {
+      const bl = blocks.find((x) => tt >= x.t0 && tt < x.t1) || blocks[blocks.length - 1];
+      const u = clamp((tt - bl.t0) / (bl.t1 - bl.t0), 0, 1);
+      if (bl.kind === 'walk') {
+        const fu = u - 0.7 * Math.sin(2 * Math.PI * u) / (2 * Math.PI);   // start and stop gently
+        ph = { km: kmAtEffort(lerp(bl.e0, bl.e1, fu)), walk: true };
+        if (NIGHTS) { const sArc = 0.1 + 0.8 * u;
+          Object.assign(ph, { d: bl.d, n: 0, sArc, tod: sArc < 0.35 ? '아침' : sArc < 0.68 ? '한낮' : '오후' }); }
+      } else if (bl.kind === 'hold') ph = { km: bl.k };
+      else if (bl.kind === 'dusk') ph = { km: bl.k, d: bl.d, n: smooth(u), sArc: 0.9 + 0.1 * u, tod: '해 질 녘' };
+      else if (bl.kind === 'night') ph = { km: bl.k, d: bl.d, n: 1, sArc: 1, tod: '밤', night: true };
+      else ph = { km: bl.k, d: bl.d, n: 1 - smooth(u), sArc: 0.1 * u, tod: '새벽' };
+    }
+    if (!NIGHTS) Object.assign(ph, { n: 0, sArc: 0.42, d: Math.min(J.days - 1, Math.floor(ph.km / J.total * J.days)) });
+    phase.push(ph); kmAt.push(ph.km);
+  }
+
+  // follow camera: target on route, heading along smoothed travel direction
+  const raw = kmAt.map((k) => {
+    const p = posAtKm(k), a = posAtKm(Math.max(0, k - J.headWin)), b = posAtKm(Math.min(J.total, k + J.headWin));
+    return { p, h: Math.atan2(b.x - a.x, b.z - a.z) };
+  });
+  let prev = raw[0].h;                               // unwrap
+  raw.forEach((r) => { while (r.h - prev > Math.PI) r.h -= 2 * Math.PI; while (r.h - prev < -Math.PI) r.h += 2 * Math.PI; prev = r.h; });
+  const gauss = (arr, sig, get) => arr.map((_, i) => {
+    let s = 0, w = 0; for (let j = -3 * sig; j <= 3 * sig; j++) { const q = arr[clamp(i + j, 0, arr.length - 1)]; const ww = Math.exp(-(j * j) / (2 * sig * sig)); s += get(q) * ww; w += ww; } return s / w;
+  });
+  const hs = gauss(raw, 80, (r) => r.h);
+  const tx = gauss(raw, 12, (r) => r.p.x), ty = gauss(raw, 12, (r) => r.p.y), tz = gauss(raw, 12, (r) => r.p.z);
+  // climbing to high ground: steep rise ahead x how high it leads -> low, side-on camera
+  const climbRaw = kmAt.map((k) => {
+    const k2 = Math.min(J.total, k + J.climbLook), rise = (elevAtKm(k2) - elevAtKm(k)) / Math.max(1, (k2 - k) * 1000);
+    return { a: clamp(rise / J.climbGrade, 0, 1) * clamp((elevAtKm(k2) + J.climbAlt[0]) / J.climbAlt[1], 0.25, 1) };
+  });
+  const climb = gauss(climbRaw, 45, (r) => r.a);
+  const box = new THREE.Box3().setFromPoints(routeW), ctr = box.getCenter(new THREE.Vector3());
+  const over = { t: new THREE.Vector3(ctr.x + 40, 0, ctr.z + 120), h: 0.18, pitch: 0.92, dist: 2350 };
+  for (let f = 0; f < TOTAL_FRAMES; f++) {
+    const tt = f / FPS;
+    const a = smooth(clamp(climb[f] * 1.25, 0, 1));
+    const follow = { t: new THREE.Vector3(tx[f], ty[f] * 0.6 + 6 * a, tz[f]), h: hs[f] + 0.85 * a, pitch: 0.70 - 0.40 * a, dist: J.followDist - (J.followPull ?? 0.2 * J.followDist) * a, a };
+    let c;
+    if (tt < T.introEnd) c = { ...over, dist: over.dist + (T.introEnd - tt) * 40 };
+    else if (tt < T.flyEnd) c = mixCam(over, follow, smooth((tt - T.introEnd) / (T.flyEnd - T.introEnd)));
+    else if (tt < T.journeyEnd + 0.6) c = follow;
+    else c = mixCam(follow, { ...over, dist: over.dist + 150 }, smooth((tt - T.journeyEnd - 0.6) / (T.pullEnd - T.journeyEnd - 0.6)));
+    cam.push(c);
+  }
+}
+function mixCam(a, b, s) {
+  const e = s;  // distance on a log scale reads as a smooth zoom
+  return { a: lerp(a.a || 0, b.a || 0, e), t: a.t.clone().lerp(b.t, e), h: lerp(a.h, b.h + Math.round((a.h - b.h) / (2 * Math.PI)) * 2 * Math.PI, e),
+    pitch: lerp(a.pitch, b.pitch, e), dist: Math.exp(lerp(Math.log(a.dist), Math.log(b.dist), e)) };
+}
+function idxAtKm(k) {
+  let lo = 0, hi = cumKm.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cumKm[m] <= k) lo = m; else hi = m; }
+  const f = cumKm[hi] === cumKm[lo] ? 0 : (k - cumKm[lo]) / (cumKm[hi] - cumKm[lo]);
+  return lo + clamp(f, 0, 1);
+}
+function gradeAtKm(k, w = J.gradeWin) { const a = clamp(k - w, 0, J.total), b = clamp(k + w, 0, J.total); return (elevAtKm(b) - elevAtKm(a)) / Math.max(1, (b - a) * 1000); }
+function toblerKmh(g) { return 6 * Math.exp(-3.5 * Math.abs(g + 0.05)); }
+function posAtKm(k) { const i = idxAtKm(k), a = Math.floor(i); return routeW[a].clone().lerp(routeW[Math.min(a + 1, routeW.length - 1)], i - a); }
+function elevAtKm(k) {
+  let lo = 0, hi = R.km.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (R.km[m] <= k) lo = m; else hi = m; }
+  const f = R.km[hi] === R.km[lo] ? 0 : (k - R.km[lo]) / (R.km[hi] - R.km[lo]);
+  return lerp(R.el[lo], R.el[hi], clamp(f, 0, 1));
+}
+
+// ---------------- overlays ----------------
+function buildLabels() {
+  const L = $('#labels');
+  R.stops.forEach((s, i) => {
+    const el = document.createElement('div'); el.className = 'lab stop';
+    el.innerHTML = `<div class="chip"><span class="n">${i + 1}</span>${esc(s.name)}</div><div class="stem"></div>`;
+    L.appendChild(el); const [x, y] = R.pts[s.idx];
+    labels['s' + i] = { el, w: toWorld(x, y, 1), stop: s };
+  });
+  GEO.forEach(([name, lat, lon, water], i) => {
+    const el = document.createElement('div'); el.className = 'lab geo' + (water ? ' water' : ''); el.textContent = name;
+    L.appendChild(el); const [x, y] = lonlatPx(lat, lon);
+    labels['g' + i] = { el, w: toWorld(x, y, water ? 2 : 25) };
+  });
+  const sea = document.createElement('div'); sea.className = 'lab sea'; sea.textContent = '해수면 0 m'; L.appendChild(sea);
+  labels.sea = { el: sea };
+  const pin = document.createElement('div'); pin.className = 'lab pin';
+  pin.innerHTML = `<div class="tag"><small>해발</small><span></span></div><div class="stem"></div>`; L.appendChild(pin);
+  labels.pin = { el: pin };
+}
+function buildStopList() {
+  $('#stops').innerHTML = R.stops.map((s, i) =>
+    `<li><span class="n">${i + 1}</span><span class="t">${esc(s.name)}</span><span class="v">${s.km.toFixed(1)} km · ${fmtM(s.el)} m</span></li>`).join('');
+}
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);   // place names come from data files
+const fmtM = (m) => (m < 0 ? '−' : '') + Math.abs(Math.round(m)).toLocaleString('en-US');
+
+function project(v) {
+  const p = v.clone().project(camera), W = renderer.domElement.clientWidth, H = renderer.domElement.clientHeight;
+  return { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H, vis: p.z < 1 && Math.abs(p.x) < 1.15 && Math.abs(p.y) < 1.15 };
+}
+
+// ---------------- chart ----------------
+function drawChart(cv, km, o) {
+  const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const L = o.l, Rr = W - o.r, Tt = o.t, B = H - o.b;
+  const C = J.chart, X = (k) => L + k / C.kmMax * (Rr - L), Y = (m) => B - (m - C.eMin) / (C.eMax - C.eMin) * (B - Tt);
+  ctx.clearRect(0, 0, W, H);
+  ctx.font = `${o.fs}px "Apple SD Gothic Neo"`; ctx.fillStyle = P.axis; ctx.textBaseline = 'middle';
+  for (let m = C.eMin; m <= C.eMax; m += (o.ystep || C.eStep)) {
+    ctx.strokeStyle = m === 0 ? P.sea : P.grid; ctx.lineWidth = m === 0 ? o.lw * 0.6 : 1.5;
+    ctx.setLineDash(m === 0 ? [o.lw * 2, o.lw * 1.4] : []);
+    ctx.beginPath(); ctx.moveTo(L, Y(m)); ctx.lineTo(Rr, Y(m)); ctx.stroke();
+    ctx.textAlign = 'right'; ctx.fillStyle = m === 0 ? P.sea : P.axis; ctx.fillText(m.toLocaleString('en-US'), L - o.fs * 0.6, Y(m));
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle = P.sea; ctx.textAlign = 'left'; ctx.font = `700 ${o.fs * 0.9}px "Apple SD Gothic Neo"`;
+  if (C.seaKm != null) ctx.fillText('해수면 0 m', X(C.seaKm), Y(0) - o.fs * 0.8);
+  ctx.font = `${o.fs}px "Apple SD Gothic Neo"`; ctx.fillStyle = P.axis; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let k = 0; k <= C.kmMax; k += C.kmStep) ctx.fillText(k.toLocaleString('en-US') + (k === C.kmMax ? ' km' : ''), X(k), B + o.fs * 0.5);
+  ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText('m', L - o.fs * 0.6, Y(C.eMax) - o.fs * 0.9);
+
+  const path = (k1) => { ctx.beginPath(); ctx.moveTo(X(0), Y(R.el[0]));
+    for (let i = 0; i < R.km.length && R.km[i] <= k1; i += 3) ctx.lineTo(X(R.km[i]), Y(R.el[i]));
+    ctx.lineTo(X(k1), Y(elevAtKm(k1))); };
+  path(J.total); ctx.lineTo(X(J.total), B); ctx.lineTo(X(0), B); ctx.closePath(); ctx.fillStyle = P.area; ctx.fill();
+  path(J.total); ctx.strokeStyle = P.areaLine; ctx.lineWidth = o.lw * 0.5; ctx.stroke();
+  if (km > 0.05) {
+    path(km); ctx.lineTo(X(km), B); ctx.lineTo(X(0), B); ctx.closePath();
+    const gr = ctx.createLinearGradient(0, Tt, 0, B); gr.addColorStop(0, P.doneTop); gr.addColorStop(1, P.doneBot);
+    ctx.fillStyle = gr; ctx.fill();
+    path(km); ctx.strokeStyle = P.done; ctx.lineWidth = o.lw; ctx.lineJoin = 'round'; ctx.stroke();
+  }
+  R.stops.forEach((s, i) => {
+    const done = km >= s.km - 0.2, x = X(s.km), peak = Math.max(...R.el.filter((_, j) => Math.abs(R.km[j] - s.km) < 6)), y = Math.min(Y(s.el) - o.dot * 2.6, Y(peak) - o.dot * 2.2);
+    ctx.strokeStyle = done ? P.stopDone : P.stopTodo; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, Y(s.el)); ctx.lineTo(x, y); ctx.stroke();
+    ctx.fillStyle = done ? P.stopDone : P.stopTodo; ctx.beginPath(); ctx.arc(x, y, o.dot, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = `800 ${o.dot * 1.15}px "Apple SD Gothic Neo"`; ctx.textAlign = 'center'; ctx.fillText(i + 1, x, y + 1);
+    if (o.names) { ctx.fillStyle = done ? P.nameDone : P.nameTodo; ctx.font = `700 ${o.fs}px "Apple SD Gothic Neo"`;
+      const last = i === R.stops.length - 1, pre = i === R.stops.length - 2;
+      ctx.textAlign = last ? 'right' : (pre ? 'right' : (i === 0 ? 'left' : 'center'));
+      ctx.fillText(s.name, x + (i === 0 ? o.dot * 1.3 : last ? o.dot : pre ? -o.dot * 1.3 : 0), (i === 0 || pre) ? y : y - o.dot * 1.9); }
+  });
+  const mx = X(km), my = Y(elevAtKm(km));
+  ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(142,47,32,.6)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx, B); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(216,64,42,.25)'; ctx.beginPath(); ctx.arc(mx, my, o.dot * 1.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(mx, my, o.dot * 0.75, 0, 7); ctx.fill();
+  ctx.fillStyle = '#c0331f'; ctx.beginPath(); ctx.arc(mx, my, o.dot * 0.5, 0, 7); ctx.fill();
+}
+
+// ---------------- frame ----------------
+function renderFrame(f) {
+  f = clamp(f, 0, TOTAL_FRAMES - 1);
+  const t = f / FPS, km = kmAt[f], c = cam[f];
+  // camera
+  const hd = c.dist * Math.cos(c.pitch);
+  camera.position.set(c.t.x - Math.sin(c.h) * hd, c.t.y + c.dist * Math.sin(c.pitch), c.t.z - Math.cos(c.h) * hd);
+  const ground = yOf(heightPx(camera.position.x + DW / 2, camera.position.z + HC / 2)) + 30;
+  if (camera.position.y < ground) camera.position.y = ground;
+  camera.lookAt(c.t);
+  scene.fog.near = lerp(1400, 320, c.a || 0); scene.fog.far = lerp(4200, 1300, c.a || 0);
+  camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+
+  // route progress
+  const fi = idxAtKm(km), nSeg = routeW.length - 1;
+  const cnt = Math.max(0, Math.min(nSeg, Math.ceil(fi)));
+  lineDone.geometry.instanceCount = cnt; lineGlow.geometry.instanceCount = cnt;
+  curtain.geometry.setDrawRange(0, cnt * 6); curtainEdge.geometry.instanceCount = cnt;
+  const introA = smooth(clamp((t - 0.4) / 1.6, 0, 1));
+  lineAll.material.opacity = 0.75 * introA;
+
+  const mp = posAtKm(km);
+  const s = clamp(c.dist * 0.0065, 1.6, 9);
+  marker.position.copy(mp).add(new THREE.Vector3(0, 0.6, 0)); marker.scale.setScalar(s);
+  const pulse = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 1.1);
+  halo.position.copy(marker.position); const nn = phase[f].n, flick = 0.85 + 0.15 * Math.sin(t * 23) * Math.sin(t * 7.3);
+  halo.scale.setScalar(s * lerp(9 + 4 * pulse, 15 * flick, nn)); halo.material.opacity = lerp(0.65 + 0.35 * pulse, flick, nn);
+  applyLight(f, t);
+  renderer.render(scene, camera);
+
+  // labels
+  for (const [k, L] of Object.entries(labels)) {
+    if (!L.w) continue;
+    const p = project(L.w);
+    let op = p.vis ? 1 : 0;
+    if (L.stop) {
+      const reached = km >= L.stop.km - 0.3;
+      op *= reached ? 1 : 0.55 * introA;
+      L.el.style.transform = `translate(-50%,-100%) scale(${reached ? 1 : 0.85})`;
+    } else op *= 0.9 * introA * clamp((c.dist - 260) / 300, 0.35, 1);
+    L.el.style.left = p.x + 'px'; L.el.style.top = p.y + 'px'; L.el.style.opacity = op;
+  }
+  const el = elevAtKm(km), pp = project(marker.position);
+  const journeyA = clamp((t - T.introEnd) / 1.5, 0, 1) * (1 - clamp((t - T.journeyEnd - 1.2) / 1.2, 0, 1));
+  labels.pin.el.style.left = pp.x + 'px'; labels.pin.el.style.top = (pp.y - 16) + 'px';
+  labels.pin.el.querySelector('span').textContent = fmtM(el) + ' m';
+  labels.pin.el.querySelector('.stem').style.height = '118px';
+  labels.pin.el.style.opacity = journeyA;
+  const sp = project(new THREE.Vector3(mp.x, 0, mp.z));
+  labels.sea.el.style.left = (sp.x + 70) + 'px'; labels.sea.el.style.top = sp.y + 'px';
+  labels.sea.el.style.opacity = journeyA * clamp(-el / 60, 0, 1) * (sp.vis ? 1 : 0);
+
+  // compass
+  const a = project(c.t), b = project(c.t.clone().add(new THREE.Vector3(0, 0, -100)));
+  $('#compass .needle').style.transform = `rotate(${Math.atan2(b.x - a.x, -(b.y - a.y))}rad)`;
+
+  // left panel
+  updatePalette(phase[f]);
+  let ci = 0; for (let i = 0; i < CAPTIONS.length; i++) if (km >= CAPTIONS[i][0]) ci = i;
+  const next = CAPTIONS[ci + 1] ? CAPTIONS[ci + 1][0] : Infinity;
+  const capEl = $('#caption'); capEl.textContent = CAPTIONS[ci][1];
+  capEl.style.opacity = ci === 0 ? clamp((next - km) / 1.2, 0, 1) : Math.min(clamp((km - CAPTIONS[ci][0]) / 1.2, 0, 1), clamp((next - km) / 1.2, 0, 1));
+  $('#elev').textContent = fmtM(el); $('#dist').textContent = km.toFixed(1);
+  const lis = document.querySelectorAll('#stops li');
+  R.stops.forEach((st, i) => {
+    const next = R.stops[i + 1];
+    lis[i].className = km >= st.km - 0.2 ? ((next && km < next.km - 0.2) || !next ? 'done now' : 'done') : '';
+  });
+  if (MODE === 'split') drawChart($('#chart'), km, { l: 96, r: 40, t: 110, b: 64, fs: 26, lw: 6, dot: 17, names: true });
+  else {
+    drawChart($('#stripChart'), km, { l: 150, r: 90, t: 175, b: 64, fs: 30, lw: 7, dot: 19, names: true, ystep: J.chart.stripStep });
+    const sc = $('#stripChart').getContext('2d');
+    sc.font = '800 46px "Apple SD Gothic Neo"'; sc.fillStyle = P.ink; sc.textAlign = 'left'; sc.textBaseline = 'alphabetic';
+    sc.fillText(`해발 ${fmtM(el)} m`, 150, 70);
+    sc.font = '700 38px "Nanum Myeongjo"'; sc.fillStyle = '#8e2f20';
+    sc.font = '700 38px "Apple SD Gothic Neo"'; sc.fillStyle = P.ink2;
+    sc.fillText(`${km.toFixed(0)} / ${J.total} km`, 600, 70);
+    sc.font = '700 40px "Nanum Myeongjo"'; sc.fillStyle = P.accent;
+    sc.globalAlpha = capEl.style.opacity; sc.fillText(CAPTIONS[ci][1], 1040, 70); sc.globalAlpha = 1;
+  }
+  $('#endcard').style.opacity = smooth(clamp((t - T.endIn) / 1.0, 0, 1));
+  return true;
+}
+
+// ---------------- day / night ----------------
+const mixC = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const css = (c) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${c.length > 3 ? c[3].toFixed(3) : 1})`;
+const hexC = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), 1];
+const PAL = {   // [day, night]
+  axis: ['#8a7d68', '#8d98b0'], ink: ['#26211b', '#ece5d6'], ink2: ['#6b5f4d', '#a9b2c6'], accent: ['#8e2f20', '#f0906c'],
+  line: ['#cdbf9f', '#3a4660'], mute: ['#9b8f7b', '#6f7a91'], nameDone: ['#2b2620', '#ece5d6'], nameTodo: ['#9b8f7b', '#6f7a91'],
+  stopDone: ['#8e2f20', '#e0674a'], stopTodo: ['#c7b9a0', '#4d5872'], done: ['#a8321f', '#ff8a5c'], sea: ['#2a78be', '#73b8ff'],
+};
+const PALA = {
+  grid: [[150, 130, 95, .28], [170, 185, 215, .16]], area: [[205, 184, 145, .42], [110, 125, 165, .28]],
+  areaLine: [[160, 140, 105, .75], [150, 165, 200, .55]], doneTop: [[184, 60, 36, .45], [255, 138, 92, .38]], doneBot: [[184, 60, 36, .08], [255, 138, 92, .05]],
+  strip: [[247, 241, 228, .9], [20, 27, 44, .86]],
+};
+function updatePalette(ph) {
+  const n = ph.n;
+  for (const [k, [a, b]] of Object.entries(PAL)) P[k] = css(mixC(hexC(a), hexC(b), n));
+  for (const [k, [a, b]] of Object.entries(PALA)) P[k] = css(mixC(a, b, n));
+  const left = $('#left');
+  for (const k of ['ink', 'ink2', 'accent', 'line', 'mute']) left.style.setProperty('--' + k, P[k]);
+  $('#veil').style.opacity = n;
+  $('#strip').style.background = P.strip;
+  const badge = $('#dayBadge');
+  let slope = '';
+  if (ph.walk) { const g = gradeAtKm(ph.km), pc = Math.round(Math.abs(g) * 100);
+    slope = (g > 0.02 ? ` · 오르막 ▲${pc}%` : g < -0.02 ? ` · 내리막 ▼${pc}%` : g > FLAT ? ' · 완만한 오르막' : g < -FLAT ? ' · 완만한 내리막' : ' · 평지')
+      + ` · 걸음 시속 ${toblerKmh(g).toFixed(1)} km`; }
+  if (NIGHTS) {
+    const day = NIGHTS.ordinals?.[ph.d] ? `${NIGHTS.ordinals[ph.d]} 날` : `${ph.d + 1}일째`;
+    badge.querySelector('.d').textContent = `${day}${ph.night ? ' 밤' : ''}`;
+    badge.querySelector('.tod').textContent = ph.night ? (ph.d === NIGHTS.ends.length - 1 ? J.finalLabel : (NIGHTS.restLabel || '쉬어 가는 밤')) : ph.tod;
+    badge.classList.toggle('nightb', n > 0.5);
+    $('#dayText').textContent = `${day} · ${ph.night ? '밤' : ph.tod}${slope}`;
+  } else {
+    badge.querySelector('.d').textContent = `약 ${ph.d + 1}일째`;
+    badge.querySelector('.tod').textContent = ph.km >= J.total - 0.5 ? J.finalLabel : `도보 약 ${J.days}일 여정`;
+    $('#dayText').textContent = `약 ${ph.d + 1}일째${slope}`;
+  }
+  if (MODE === 'integrated') badge.querySelector('.tod').textContent += slope.replace(/ · 걸음.*/, '');
+}
+const SKY = { day: [hexC('#8fb2d3'), hexC('#e4e2d6')], dusk: [hexC('#53618f'), hexC('#f2b07a')], night: [hexC('#070d1c'), hexC('#1f2a44')] };
+const FOG = { day: new THREE.Color(0xd6dde0), dusk: new THREE.Color(0xd9a77f), night: new THREE.Color(0x131b2e) };
+function applyLight(f, t) {
+  const ph = phase[f], n = ph.n, el = Math.sin(Math.PI * clamp(ph.sArc, 0, 1));
+  const low = clamp(1 - el / 0.45, 0, 1);                 // 1 near the horizon (golden light)
+  const warm = low * (1 - n);
+  sunL.intensity = 2.3 * (1 - n) * (0.45 + 0.55 * el);
+  sunL.color.set(0xfff4e6).lerp(new THREE.Color(0xffa25a), warm * 0.85);
+  sunL.position.set(900 * Math.cos(Math.PI * ph.sArc), 250 + 900 * el, 450);
+  amb.intensity = lerp(2.25 * (0.8 + 0.2 * el), 0.42, n);
+  amb.color.set(0xffffff).lerp(new THREE.Color(0xffd6b0), warm * 0.5).lerp(new THREE.Color(0x8ea2d8), n);
+  moonL.intensity = 1.1 * n;
+  // sky + fog
+  const duskW = Math.max(warm, n * (1 - n) * 4 * 0.7);
+  const top = mixC(mixC(SKY.day[0], SKY.dusk[0], duskW), SKY.night[0], n), bot = mixC(mixC(SKY.day[1], SKY.dusk[1], duskW), SKY.night[1], n);
+  $('#right').style.background = `linear-gradient(${css(top)} 0%, ${css(bot)} 62%, ${css(bot)} 100%)`;
+  scene.fog.color.copy(FOG.day).lerp(FOG.dusk, duskW).lerp(FOG.night, n);
+  $('#stars').style.opacity = n;
+  $('#nightTint').style.opacity = n * 0.35;
+}
+function buildStars() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const sh = [];
+  for (let i = 0; i < 260; i++) { const a = 0.35 + rnd() * 0.65; sh.push(`${(rnd() * 1920) | 0}px ${(rnd() * 620) | 0}px 0 ${rnd() < 0.08 ? 1 : 0}px rgba(255,255,255,${a.toFixed(2)})`); }
+  $('#stars .dots').style.boxShadow = sh.join(',');
+}
+
+init().catch((e) => { console.error(e); window.initError = String(e); });
