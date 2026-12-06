@@ -31,7 +31,8 @@ export async function openPage(mode = 'split') {
     args: [...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
   const close = async () => { await browser.close(); server.close(); };
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
-  page.on('console', (m) => { if (m.type() === 'error') console.error('[page]', m.text()); });
+  // sources.json and player.json are optional files: their 404 is not an error
+  page.on('console', (m) => { if (m.type() === 'error' && !/\/data\/(sources|player)\.json/.test(m.location().url || '')) console.error('[page]', m.text()); });
   await page.goto(`http://127.0.0.1:${server.address().port}/render/index.html?mode=${mode}`);
   await page.waitForFunction(() => window.ready || window.initError, null, { timeout: 180000 });
   const err = await page.evaluate(() => window.initError);

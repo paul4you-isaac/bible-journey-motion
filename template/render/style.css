@@ -27,6 +27,7 @@ h1 { font-family: "Nanum Myeongjo", "AppleMyungjo", serif; font-weight: 800; fon
   color: var(--mute); transition: none; }
 #stops li .n { width: 26px; height: 26px; border-radius: 50%; background: #c7b9a0; color: #fff; font-size: 15px; font-weight: 700;
   display: grid; place-items: center; flex: none; }
+#stops li img.ic, .stop .chip img.ic { object-fit: cover; background: #fff; border: 2px solid #8e2f20; }
 #stops li .t { flex: 1; font-weight: 700; }
 #stops li .v { font-size: 16px; font-variant-numeric: tabular-nums; }
 #stops li.done { color: var(--ink); }

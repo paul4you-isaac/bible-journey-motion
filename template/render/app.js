@@ -4,8 +4,10 @@ import { LineGeometry } from '../node_modules/three/examples/jsm/lines/LineGeome
 import { LineMaterial } from '../node_modules/three/examples/jsm/lines/LineMaterial.js';
 import { J } from './journey.js';
 
-const MODE = new URLSearchParams(location.search).get('mode') || 'split';
+const QS = new URLSearchParams(location.search);
+let MODE = QS.get('mode') || 'split';
 if (MODE === 'integrated') document.body.classList.add('integrated');
+const UP = '../';                      // project root as seen from this page (build_player.mjs rewrites this line)
 
 const FPS = 30;
 const EX = J.ex;                       // vertical exaggeration
@@ -28,9 +30,17 @@ const easeIO = (t) => 0.5 - 0.5 * Math.cos(Math.PI * clamp(t, 0, 1));
 const lerp = (a, b, t) => a + (b - a) * t;
 
 async function loadJSON(u) { return (await fetch(u)).json(); }
+// 'light' = smaller satellite picture, coarser terrain and fewer pixels, for phones. Capture always uses 'high'.
+function pickQuality() {
+  const q = QS.get('quality'); if (q === 'light' || q === 'high') return q;
+  if (!window.PLAYER) return 'high';
+  if (Math.min(screen.width, screen.height) < 700) return 'light';
+  const gl = document.createElement('canvas').getContext('webgl2');
+  return gl && gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096 ? 'light' : 'high';
+}
 function loadImage(u) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; }); }
 
-let R, M, Hgt, DW, DH, HC, mPerPx;
+let R, M, Hgt, DW, DH, HC, mPerPx, SRC = null, lineRes;
 let amb, sunL, moonL, P = {}, phase = [];
 let renderer, scene, camera, terrain, lineDone, lineGlow, lineAll, curtain, curtainEdge, marker, halo;
 let routeW = [], cumKm = [], cam = [], kmAt = [];
@@ -54,18 +64,31 @@ function fillText() {           // page text comes from journey.js
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = J[el.dataset.t] ?? ''; });
   if (J.verseSize) document.documentElement.style.setProperty('--verse-size', J.verseSize + 'px');
   const v = $('#endcard p'); v.textContent = '';
-  (J.verse || []).forEach((line, i, a) => {
+  let verse = J.verse || [];
+  const end = (SRC?.passages || []).find((x) => x && x.endCard && typeof x.text === 'string' && x.text.trim());
+  if (end) {                     // a passage marked as the end card replaces journey.js verse
+    verse = end.text.trim().split('\n').map((x) => x.trim()).filter(Boolean);
+    $('#endcard span').textContent = end.ref || '';
+    const longest = Math.max(...verse.map((x) => x.length));
+    document.documentElement.style.setProperty('--verse-size', Math.max(22, Math.min(40, Math.floor(1500 / longest))) + 'px');
+  }
+  verse.forEach((line, i, a) => {
     v.append((i === 0 ? '“' : '') + line + (i === a.length - 1 ? '”' : ''));
     if (i < a.length - 1) v.append(document.createElement('br'));
   });
 }
 
 async function init() {
+  SRC = await loadJSON(UP + 'data/sources.json').catch(() => null);   // optional; a missing or broken file means no sources
+  if (!SRC || typeof SRC !== 'object') SRC = null;
   fillText();
-  [R, M] = await Promise.all([loadJSON('../data/route.json'), loadJSON('../data/mosaic.json')]);
-  const [demImg, satImg] = await Promise.all([loadImage('../data/dem.png'), loadImage('../data/sat.jpg')]);
+  const light = pickQuality() === 'light';
+  [R, M] = await Promise.all([loadJSON(UP + 'data/route.json'), loadJSON(UP + 'data/mosaic.json')]);
+  const [demImg, satImg] = await Promise.all([loadImage(UP + 'data/dem.png'),
+    light ? loadImage(UP + 'data/sat_light.jpg').catch(() => loadImage(UP + 'data/sat.jpg')) : loadImage(UP + 'data/sat.jpg')]);
   DW = demImg.width; DH = demImg.height; mPerPx = R.mPerPx;
-  HC = Math.floor(satImg.height / 2);           // satellite mosaic is 2x DEM resolution; crop terrain to it
+  const satH = M.sat?.h ?? satImg.height, satScale = satImg.height / satH;   // sat_light.jpg is sat.jpg scaled down
+  HC = Math.floor(satH / 2);                    // satellite mosaic is 2x DEM resolution; crop terrain to it
   const c = document.createElement('canvas'); c.width = DW; c.height = DH;
   const cx = c.getContext('2d', { willReadFrequently: true }); cx.drawImage(demImg, 0, 0);
   const px = cx.getImageData(0, 0, DW, DH).data;
@@ -75,14 +98,14 @@ async function init() {
   const glc = $('#gl');
   const W = glc.clientWidth, H = glc.clientHeight;
   renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true, alpha: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  renderer.setPixelRatio(light ? 0.6 : 1); renderer.setSize(W, H, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xd6dde0, 1400, 4200);
   camera = new THREE.PerspectiveCamera(36, W / H, 2, 9000);
 
   // terrain mesh
-  const step = 2, nx = Math.floor((DW - 1) / step) + 1, nz = Math.floor((HC - 1) / step) + 1;
+  const step = light ? 4 : 2, nx = Math.floor((DW - 1) / step) + 1, nz = Math.floor((HC - 1) / step) + 1;
   const pos = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, x = i * step, y = j * step;
@@ -98,11 +121,11 @@ async function init() {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
-  const sc = document.createElement('canvas'); sc.width = satImg.width; sc.height = HC * 2;
+  const sc = document.createElement('canvas'); sc.width = satImg.width; sc.height = Math.round(HC * 2 * satScale);
   const sx = sc.getContext('2d'); sx.drawImage(satImg, 0, 0);
   const haze = (x0, y0, x1, y1, w, h) => { const gr = sx.createLinearGradient(x0, y0, x1, y1);
     gr.addColorStop(0, 'rgba(206,214,218,.85)'); gr.addColorStop(1, 'rgba(206,214,218,0)'); sx.fillStyle = gr; return gr; };
-  const E = 150, SW = sc.width, SH = sc.height;
+  const E = Math.round(150 * satScale), SW = sc.width, SH = sc.height;
   haze(0, 0, E, 0); sx.fillRect(0, 0, E, SH); haze(SW, 0, SW - E, 0); sx.fillRect(SW - E, 0, E, SH);
   haze(0, 0, 0, E); sx.fillRect(0, 0, SW, E); haze(0, SH, 0, SH - E); sx.fillRect(0, SH - E, SW, E);
   const tex = new THREE.CanvasTexture(sc); tex.colorSpace = THREE.SRGBColorSpace;
@@ -122,7 +145,7 @@ async function init() {
   const last = R.pts.length - 1;
   if ((last % 2) !== 0) { routeW.push(toWorld(...R.pts[last], 0.8)); cumKm.push(R.km[last]); }
   const flat = routeW.flatMap((v) => [v.x, v.y, v.z]);
-  const res = new THREE.Vector2(W, H);
+  const res = lineRes = new THREE.Vector2(W, H);
   const mkLine = (width, color, opacity, dashed) => {
     const lg = new LineGeometry(); lg.setPositions(flat);
     const lm = new LineMaterial({ color, linewidth: width, transparent: true, opacity, resolution: res, dashed,
@@ -162,9 +185,36 @@ async function init() {
   buildLabels(); buildStopList(); planTimeline();
   window.TOTAL_FRAMES = TOTAL_FRAMES; window.FLY_END = T.flyEnd;
   window.renderFrame = renderFrame;
+  const firstFrame = (test) => { const f = phase.findIndex(test); return f < 0 ? TOTAL_FRAMES - 1 : f; };
+  const places = R.stops.map((s) => ({ name: s.name, km: s.km, frame: s.km <= 0 ? 0 : firstFrame((p) => p.km >= s.km - 0.05), icon: iconOf(s.name) }));
+  CHAPTERS = NIGHTS
+    ? NIGHTS.ends.map((_, d) => ({ name: NIGHTS.ordinals?.[d] ? `${NIGHTS.ordinals[d]} 날` : `${d + 1}일째`, frame: d === 0 ? 0 : firstFrame((p) => p.walk && p.d === d) }))
+    : places.map((p) => ({ name: p.name, frame: p.frame }));
+  window.JOURNEY = { fps: FPS, totalFrames: TOTAL_FRAMES, title: J.title, chapters: CHAPTERS, places, videoUrl: J.videoUrl || null };
+  window.frameInfo = frameInfo; window.setMode = setMode;
   window.DBG = () => ({ km: kmAt, a: cam.map((c) => c.a || 0), n: phase.map((p) => p.n), d: phase.map((p) => p.d), w: phase.map((p) => !!p.walk) });
   renderFrame(0);
   window.ready = true;
+}
+
+// ---------------- player API ----------------
+let CHAPTERS = [];
+const iconOf = (name) => { const v = SRC?.icons?.[name]; return typeof v === 'string' && v ? v : null; };
+const captionIdx = (km) => { let ci = 0; for (let i = 0; i < CAPTIONS.length; i++) if (km >= CAPTIONS[i][0]) ci = i; return ci; };
+function frameInfo(f) {
+  f = clamp(Math.round(f), 0, TOTAL_FRAMES - 1);
+  const km = kmAt[f]; let chapter = 0;
+  for (let i = 0; i < CHAPTERS.length; i++) if (CHAPTERS[i].frame <= f) chapter = i;
+  return { km, elev: Math.round(elevAtKm(km)), chapter, caption: CAPTIONS[captionIdx(km)][1] };
+}
+function setMode(mode) {          // 'split' or 'integrated', without reloading
+  MODE = mode === 'integrated' ? 'integrated' : 'split';
+  document.body.classList.toggle('integrated', MODE === 'integrated');
+  const glc = renderer.domElement, W = glc.clientWidth, H = glc.clientHeight;
+  renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix();
+  lineRes.set(W, H);
+  for (const l of [lineAll, lineGlow, lineDone, curtainEdge]) l.material.resolution = lineRes;
+  renderFrame(window.lastFrame || 0);
 }
 
 // ---------------- timeline ----------------
@@ -286,7 +336,7 @@ function buildLabels() {
   const L = $('#labels');
   R.stops.forEach((s, i) => {
     const el = document.createElement('div'); el.className = 'lab stop';
-    el.innerHTML = `<div class="chip"><span class="n">${i + 1}</span>${esc(s.name)}</div><div class="stem"></div>`;
+    el.innerHTML = `<div class="chip">${badge(s.name, i)}${esc(s.name)}</div><div class="stem"></div>`;
     L.appendChild(el); const [x, y] = R.pts[s.idx];
     labels['s' + i] = { el, w: toWorld(x, y, 1), stop: s };
   });
@@ -303,8 +353,9 @@ function buildLabels() {
 }
 function buildStopList() {
   $('#stops').innerHTML = R.stops.map((s, i) =>
-    `<li><span class="n">${i + 1}</span><span class="t">${esc(s.name)}</span><span class="v">${s.km.toFixed(1)} km · ${fmtM(s.el)} m</span></li>`).join('');
+    `<li>${badge(s.name, i)}<span class="t">${esc(s.name)}</span><span class="v">${s.km.toFixed(1)} km · ${fmtM(s.el)} m</span></li>`).join('');
 }
+const badge = (name, i) => iconOf(name) ? `<img class="n ic" src="${esc(UP + iconOf(name))}" alt="">` : `<span class="n">${i + 1}</span>`;
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);   // place names come from data files
 const fmtM = (m) => (m < 0 ? '−' : '') + Math.abs(Math.round(m)).toLocaleString('en-US');
 
@@ -365,7 +416,7 @@ function drawChart(cv, km, o) {
 
 // ---------------- frame ----------------
 function renderFrame(f) {
-  f = clamp(f, 0, TOTAL_FRAMES - 1);
+  f = clamp(f, 0, TOTAL_FRAMES - 1); window.lastFrame = f;
   const t = f / FPS, km = kmAt[f], c = cam[f];
   // camera
   const hd = c.dist * Math.cos(c.pitch);
@@ -421,7 +472,7 @@ function renderFrame(f) {
 
   // left panel
   updatePalette(phase[f]);
-  let ci = 0; for (let i = 0; i < CAPTIONS.length; i++) if (km >= CAPTIONS[i][0]) ci = i;
+  const ci = captionIdx(km);
   const next = CAPTIONS[ci + 1] ? CAPTIONS[ci + 1][0] : Infinity;
   const capEl = $('#caption'); capEl.textContent = CAPTIONS[ci][1];
   capEl.style.opacity = ci === 0 ? clamp((next - km) / 1.2, 0, 1) : Math.min(clamp((km - CAPTIONS[ci][0]) / 1.2, 0, 1), clamp((next - km) / 1.2, 0, 1));
