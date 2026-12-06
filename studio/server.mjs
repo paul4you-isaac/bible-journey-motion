@@ -48,7 +48,17 @@ function duration(f) {
   }
   return durCache.get(k);
 }
-const rawLines = () => { const L = readJSON(P('audio/narration/lines.json'), []); return Array.isArray(L) ? L.filter((x) => Array.isArray(x) && typeof x[0] === 'number' && typeof x[1] === 'string') : []; };
+// A script file that is there but cannot be read is an error, never an empty script: saving over it would lose it.
+function readLines() {
+  const f = P('audio/narration/lines.json'); if (!fs.existsSync(f)) return { L: [], err: null };
+  let L; try { L = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return { L: [], err: 'audio/narration/lines.json을 읽지 못했습니다 (JSON 형식 오류). 파일을 고친 뒤 이 화면을 새로 여세요. 그때까지 대본은 저장되지 않습니다.' }; }
+  if (!Array.isArray(L) || !L.every((x) => Array.isArray(x) && typeof x[0] === 'number' && Number.isFinite(x[0]) && typeof x[1] === 'string'))
+    return { L: [], err: 'audio/narration/lines.json에 형식이 맞지 않는 줄이 있습니다. 줄마다 [시작 초, "문장"]이어야 합니다. 파일을 고친 뒤 이 화면을 새로 여세요.' };
+  return { L, err: null };
+}
+const rawLines = () => readLines().L;
+let saveErr = null;           // a script save that started and could not finish yet
+const linesError = () => saveErr || readLines().err;
 const made = () => { const m = readJSON(P('audio/narration/made.json'), null); return Array.isArray(m) ? m : null; };
 function lines() {
   const L = rawLines(), m = made();
@@ -63,10 +73,15 @@ function lines() {
 const hasKey = () => !!process.env.ELEVENLABS_API_KEY || (has('.env') && /^\s*ELEVENLABS_API_KEY=\S/m.test(fs.readFileSync(P('.env'), 'utf8')));
 const VOICE0 = { voice: '', name: '', stability: 0.5, similarity: 0.8, style: 0.2, speed: 1.0 };
 const voice = () => ({ ...VOICE0, ...readJSON(P('audio/narration/voice.json'), {}) });
-const sources = () => { const s = readJSON(P('data/sources.json'), {}); return s && typeof s === 'object' && !Array.isArray(s) ? s : {}; };
+function sources() {
+  const r = readJSON(P('data/sources.json'), {}), o = r && typeof r === 'object' && !Array.isArray(r) ? r : {};
+  const arr = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+  return { maps: arr(o.maps), passages: arr(o.passages), notes: arr(o.notes), icons: o.icons && typeof o.icons === 'object' && !Array.isArray(o.icons) ? o.icons : {} };
+}
 function state() {
   const sz = (f) => (has(f) ? fs.statSync(P(f)).size : 0);
-  return { name: NAME, stops: stops(), totalKm: totalKm(), lines: lines(), sources: { maps: [], passages: [], notes: [], icons: {}, ...sources() }, voice: voice(), hasKey: hasKey(),
+  settleSave();
+  return { name: NAME, stops: stops(), totalKm: totalKm(), lines: lines(), linesError: linesError(), sources: sources(), voice: voice(), hasKey: hasKey(),
     files: { music: sz('audio/music/music.mp3'), mix: sz('audio/mix.m4a'), mixTime: has('audio/mix.m4a') ? fs.statSync(P('audio/mix.m4a')).mtimeMs : 0,
       player: has('player/index.html'), playerPath: P('player'), spec: has('audio/music/spec.json') ? fs.readFileSync(P('audio/music/spec.json'), 'utf8') : '',
       videos: has('output') ? fs.readdirSync(P('output')).filter((f) => f.endsWith('.mp4')) : [], timeline: has('data/kmAt.json') },
@@ -141,6 +156,7 @@ function saveUpload(kind, name, buf) {
 // Saving the script: every take follows its line to the new position; takes of removed lines go to removed/, never deleted.
 function saveLines(b) {
   if (!Array.isArray(b) || b.length > 200) throw new Bad('대본: 목록이어야 하고 200줄까지입니다');
+  settleSave(); if (linesError()) throw new Bad(linesError(), 409);
   const old = rawLines(), oldMade = made() || old.map((x) => x[1]);
   const rows = b.map((x, i) => {
     const what = `${i + 1}번째 줄`; if (!x || typeof x !== 'object') throw new Bad(`${what}: 형식이 맞지 않습니다`);
@@ -151,17 +167,40 @@ function saveLines(b) {
   }).sort((a, c) => a.t - c.t);
   const used = new Set();
   for (const r of rows) { if (r.from != null && used.has(r.from)) r.from = null; if (r.from != null) used.add(r.from); }
-  const dir = P('audio/narration'); fs.mkdirSync(dir, { recursive: true });
-  const stamp = Date.now();
-  const tmp = (i) => path.join(dir, `.move-${stamp}-${i}.mp3`);
-  old.forEach((_, i) => { if (fs.existsSync(nfile(i))) fs.renameSync(nfile(i), tmp(i)); });
+  // 1. stage: the new files are prepared beside the old ones (takes as links under their new names). Nothing old is touched yet.
+  const dir = P('audio/narration'), stage = STAGE(); fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(stage, { recursive: true });
+  const keep = [];
   const newMade = rows.map((r, j) => {
-    if (r.from != null && fs.existsSync(tmp(r.from))) { fs.renameSync(tmp(r.from), nfile(j)); return oldMade[r.from] ?? old[r.from][1]; }
-    return null;
+    if (r.from == null || !fs.existsSync(nfile(r.from))) return null;
+    const to = path.join(stage, path.basename(nfile(j)));
+    try { fs.linkSync(nfile(r.from), to); } catch { fs.copyFileSync(nfile(r.from), to); }
+    keep.push(r.from); return oldMade[r.from] ?? old[r.from][1];
   });
-  old.forEach((_, i) => { if (fs.existsSync(tmp(i))) { fs.mkdirSync(path.join(dir, 'removed'), { recursive: true }); fs.renameSync(tmp(i), path.join(dir, 'removed', `${stamp}-n${String(i).padStart(2, '0')}.mp3`)); } });
-  writeJSON(P('audio/narration/lines.json'), rows.map((r) => [r.t, r.text]));
-  writeJSON(P('audio/narration/made.json'), newMade);
+  fs.writeFileSync(path.join(stage, 'lines.json'), JSON.stringify(rows.map((r) => [r.t, r.text]), null, 1));
+  fs.writeFileSync(path.join(stage, 'made.json'), JSON.stringify(newMade, null, 1));
+  // 2. commit: from the moment the plan file exists the save is always carried to its end, now or at the next start
+  writeJSON(PLAN(), { phase: 'clear', stamp: Date.now(), keep });
+  finishSave();
+}
+const PLAN = () => P('audio/narration/.save-plan.json'), STAGE = () => P('audio/narration/.save-stage');
+function finishSave() {
+  const dir = P('audio/narration'), stage = STAGE(), plan = readJSON(PLAN(), null);
+  if (!plan) { fs.rmSync(stage, { recursive: true, force: true }); return; }          // staged but never committed: the old files are whole
+  if (plan.phase === 'clear') {                                                       // old takes leave: kept ones live on in the stage, the rest go to removed/
+    for (const f of fs.readdirSync(dir)) {
+      const m = /^n(\d+)\.mp3$/.exec(f); if (!m) continue;
+      if (plan.keep.includes(+m[1])) fs.rmSync(path.join(dir, f));
+      else { fs.mkdirSync(path.join(dir, 'removed'), { recursive: true }); fs.renameSync(path.join(dir, f), path.join(dir, 'removed', `${plan.stamp}-${f}`)); }
+    }
+    writeJSON(PLAN(), { ...plan, phase: 'place' });
+  }
+  for (const f of fs.readdirSync(stage)) if (/^n\d+\.mp3$/.test(f)) fs.renameSync(path.join(stage, f), path.join(dir, f));
+  for (const f of ['made.json', 'lines.json']) if (fs.existsSync(path.join(stage, f))) fs.renameSync(path.join(stage, f), path.join(dir, f));
+  fs.rmSync(PLAN()); fs.rmSync(stage, { recursive: true, force: true });
+}
+function settleSave() {
+  if (!fs.existsSync(PLAN()) && !fs.existsSync(STAGE())) { saveErr = null; return; }
+  try { finishSave(); saveErr = null; } catch (e) { saveErr = `대본 저장을 끝내지 못했습니다 (${e.code || e.message}). 디스크 여유 공간과 audio/narration 폴더를 확인한 뒤 이 화면을 새로 여세요.`; }
 }
 function saveVoice(b) {
   if (!b || typeof b !== 'object') throw new Bad('성우 설정: 형식이 맞지 않습니다');
@@ -243,7 +282,11 @@ async function api(req, res, url) {
   if (M === 'GET' && r === 'job') return { job: jobView() };
   if (M === 'PUT' && r === 'sources') { writeJSON(P('data/sources.json'), cleanSources(await jsonBody(req))); return state(); }
   if (M === 'POST' && r === 'upload') return { file: saveUpload(q.get('kind'), q.get('name'), await body(req, 10e6)) };
-  if (M === 'PUT' && r === 'lines') { saveLines(await jsonBody(req)); return state(); }
+  if (M === 'PUT' && r === 'lines') {
+    const b = await jsonBody(req);   // a running job writes takes by line number: the numbers must not change under it
+    if (job && job.state === 'running') throw new Bad('작업이 진행 중입니다. 끝난 뒤에 대본을 저장해 주세요.', 409);
+    saveLines(b); return state();
+  }
   if (M === 'POST' && (m = /^line\/(\d+)\/(tts|stt)$/.exec(r))) {
     const i = +m[1], L = rawLines(); if (i >= L.length) throw new Bad('그런 줄이 없습니다', 404);
     needKey();
@@ -270,7 +313,8 @@ async function api(req, res, url) {
     const ids = Array.isArray(b?.ids) ? b.ids.filter((x) => typeof x === 'string' && /^[A-Za-z0-9]{10,40}$/.test(x)).slice(0, 5) : [];
     if (!ids.length) throw new Bad('후보를 한 명 이상 골라 주세요');
     const text = (typeof b.text === 'string' && b.text.trim() ? b.text.trim() : rawLines()[0]?.[1] || '').slice(0, 300); if (!text) throw new Bad('샘플로 읽을 문장이 없습니다');
-    const v = voice();
+    const v = voice();      // settings on screen (not yet saved) are used when they are valid
+    for (const [k, lo, hi] of [['stability', 0, 1], ['similarity', 0, 1], ['style', 0, 1], ['speed', 0.7, 1.2]]) { const x = b.settings?.[k]; if (typeof x === 'number' && x >= lo && x <= hi) v[k] = x; }
     return startJob('sample', `후보 ${ids.length}명 샘플 만들기`, [[PY, ['scripts/voice.py', 'sample', text, ...ids, '--stability', String(v.stability), '--similarity', String(v.similarity), '--style', String(v.style), '--speed', String(v.speed)]]],
       () => ({ samples: ids.filter((id) => has('audio/voices', id + '.mp3')).map((id) => ({ id, file: `audio/voices/${id}.mp3` })) }));
   }
@@ -293,8 +337,11 @@ async function api(req, res, url) {
   }
   if (M === 'POST' && r === 'music/generate') {
     paid(await jsonBody(req)); needKey(); if (!has('audio/music/spec.json')) throw new Bad('음악 설정(spec.json)이 없습니다');
-    if (has('audio/music/music.mp3')) fs.renameSync(P('audio/music/music.mp3'), P('audio/music', `music-${Date.now()}.bak.mp3`));
-    return startJob('music', '음악 만들기', [[PY, ['scripts/voice.py', 'music', 'audio/music/spec.json', 'audio/music/music.mp3']]]);
+    // made beside the old file and swapped in only when it exists: a refused or failed job leaves music.mp3 as it was
+    return startJob('music', '음악 만들기', [[PY, ['scripts/voice.py', 'music', 'audio/music/spec.json', 'audio/music/music.new.mp3']]], () => {
+      if (has('audio/music/music.mp3')) fs.renameSync(P('audio/music/music.mp3'), P('audio/music', `music-${Date.now()}.bak.mp3`));
+      fs.renameSync(P('audio/music/music.new.mp3'), P('audio/music/music.mp3'));
+    });
   }
   if (M === 'POST' && r === 'mix') {
     const L = lines(); if (!L.length || L.some((l) => l.dur == null)) throw new Bad('음성이 없는 줄이 있습니다. 대본 탭에서 먼저 만들어 주세요.');
@@ -342,6 +389,7 @@ const server = http.createServer(async (req, res) => {
   deny(404, 'not found');
 });
 server.on('error', (e) => die(e.code === 'EADDRINUSE' ? `port ${PORT} is in use: try  --port ${PORT + 1}` : String(e)));
+settleSave();
 server.listen(PORT, '127.0.0.1', () => {
   const u = `http://127.0.0.1:${server.address().port}/studio/`;
   console.log(`studio: ${u}   project: ${PROJ}   (Ctrl+C to stop)`);

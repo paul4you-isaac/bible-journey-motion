@@ -19,14 +19,15 @@ const reset = () => {
 reset();
 fs.copyFileSync(path.join(PLUGIN, 'tests/fake_voice.py'), P('scripts/voice.py'));
 fs.writeFileSync(P('.env'), 'ELEVENLABS_API_KEY=test-key-not-real\n');
-const proc = spawn('node', [path.join(PLUGIN, 'studio/server.mjs'), dir, '--port', String(PORT), '--no-open'], { env: { ...process.env, PY: process.env.PY || 'python3' }, stdio: 'ignore' });
+const proc = spawn('node', [path.join(PLUGIN, 'studio/server.mjs'), dir, '--port', String(PORT), '--no-open'], { env: { ...process.env, PY: process.env.PY || 'python3', FAKE_VOICE_DELAY: '1.2' }, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 800));
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined,
   args: [...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? '238' : undefined));
+  let cancelPrompt = false;
+  page.on('dialog', (d) => (d.type() === 'prompt' && cancelPrompt ? d.dismiss() : d.accept(d.type() === 'prompt' ? '238' : undefined)));
   await page.goto(BASE + '/studio/');
   await page.waitForSelector('#icons .item');
   const frame = page.frameLocator('#preview');
@@ -58,6 +59,12 @@ try {
   await page.click('#voices .item button:has-text("이 성우로")'); await page.click('#saveVoice');
   await page.waitForFunction(() => document.querySelector('#voiceMsg').textContent.includes('저장했습니다'));
   assert.equal(JSON.parse(fs.readFileSync(P('audio/narration/voice.json'), 'utf8')).voice, 'AAAAAAAAAAAAAAAAAAAA');
+  // unsaved voice settings survive a job, and block the paid remake until saved
+  await page.fill('#vName', '바꾼 이름'); await page.check('#voices .item input[type=checkbox]'); await page.click('#vSample');
+  await page.waitForFunction(() => document.querySelector('#voiceMsg').textContent.includes('끝났습니다'), null, { timeout: 30000 });
+  assert.equal(await page.inputValue('#vName'), '바꾼 이름');
+  await page.click('#voiceAll'); await page.waitForFunction(() => document.querySelector('#voiceMsg').classList.contains('err'));
+  await page.click('#saveVoice'); await page.waitForFunction(() => document.querySelector('#voiceMsg').textContent.includes('저장했습니다'));
   await page.click('#voiceAll');
   await page.waitForFunction(() => document.querySelector('#voiceMsg').textContent.includes('끝났습니다'), null, { timeout: 60000 });
 
@@ -66,6 +73,13 @@ try {
   const len = () => page.evaluate(() => document.querySelector('#lines .item .num').textContent);
   const before = await len(); assert.match(before, /길이/);
   assert.equal(await page.isDisabled('#saveLines'), true);
+  // cancelling the km question changes nothing; typing keeps the cursor in the field
+  const t0 = await page.inputValue('#lines .item input[type=number]');
+  cancelPrompt = true; await page.click('#lines .item button:has-text("이 km에 맞추기")'); await page.waitForTimeout(400); cancelPrompt = false;
+  assert.equal(await page.inputValue('#lines .item input[type=number]'), t0);
+  assert.equal(await page.isDisabled('#saveLines'), true);
+  await page.click('#lines .item textarea'); await page.keyboard.press('End'); await page.keyboard.type(' abc');
+  assert.ok((await page.inputValue('#lines .item textarea')).endsWith(' abc'), 'every typed letter arrives');
   await page.fill('#lines .item textarea', '짧게.');
   assert.equal(await page.textContent('#lines .item .chip'), '문장이 바뀜');
   assert.equal(await page.isDisabled('#lines .item button:has-text("다시 만들기")'), true, 'save first');
@@ -86,7 +100,10 @@ try {
   await page.click('#doBuild'); await page.waitForFunction(() => document.querySelector('#expMsg').textContent.includes('플레이어 만들기: 끝났습니다'), null, { timeout: 60000 });
   assert.ok(fs.existsSync(P('player/index.html')) && fs.existsSync(P('player/audio/mix.m4a')));
   assert.match(await page.textContent('#playerState'), /만들어 둔 플레이어/);
-  await page.click('#tabs button[data-tab=sources]');
+  // a page opened while a job runs follows it to the end
+  await page.click('#tabs button[data-tab=script]'); await page.click('#lines .item button:has-text("다시 만들기")');
+  await page.reload(); await page.waitForSelector('#icons .item');
+  await page.waitForFunction(() => document.querySelector('#jobLabel').textContent.includes('끝났습니다'), null, { timeout: 15000 });
   await page.screenshot({ path: P('studio.png') });
   assert.deepEqual(errors, []);
   console.log('studio: ok');

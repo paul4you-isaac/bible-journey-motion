@@ -18,7 +18,7 @@ const fmt = (n) => (n == null ? '–' : n.toFixed(2));
 
 let S = null;                 // last state from the server
 let src = null, rows = [];    // what is being edited: sources, script lines
-let dirtyLines = false;
+let dirtyLines = false, dirtyVoice = false, dirtySpec = false;   // edits not yet saved: a redraw must not wipe them
 const heardBy = new Map();     // line number -> result of the last transcription check (redraws must not lose it)
 
 // ---------- preview ----------
@@ -95,32 +95,38 @@ function drawLines() {
     const chip = { none: ['음성 없음', ''], ok: ['음성 있음', 'ok'], stale: ['문장이 바뀜', 'stale'] }[state];
     const h = sv ? heardBy.get(r.from) : null;
     const heard = el('span', { class: 'num' + (h && !h.match ? ' warn' : ''), textContent: h ? (h.match ? '받아쓰기가 원고와 같습니다' : `다르게 들립니다: ${h.heard}`) : '' });
-    const act = (label, fn, need) => el('button', { type: 'button', class: 'small', textContent: label, disabled: dirtyLines || (need && !sv?.dur) || (label !== '듣기' && !S.hasKey), on: { click: fn } });
+    const chipEl = el('span', { class: 'chip ' + chip[1], textContent: chip[0] });
+    const paid = (label) => label !== '듣기';
+    const act = (label, fn, need) => el('button', { type: 'button', class: 'small' + (paid(label) ? ' act' : ''), textContent: label, disabled: (paid(label) && (dirtyLines || !S.hasKey)) || (need && !sv?.dur), on: { click: fn } });
     box.append(el('div', { class: 'item' + (sv?.warn ? ' warn' : '') },
       el('div', { class: 'row' },
         el('label', {}, '시작(초)', el('input', { type: 'number', min: 0, step: 0.1, value: r.t, on: { input: (e) => { r.t = Number(e.target.value); touch(); } } })),
         el('button', { type: 'button', class: 'small', textContent: '이 km에 맞추기', on: { click: async () => {
-          const km = Number(prompt(`몇 km 지점에 닿을 때 시작할까요? (0–${S.totalKm})`)); if (!Number.isFinite(km)) return;
+          const ans = prompt(`몇 km 지점에 닿을 때 시작할까요? (0–${S.totalKm})`); if (ans == null || !ans.trim()) return;
+          const km = Number(ans); if (!Number.isFinite(km)) return say('#linesMsg', 'km는 숫자로 적어 주세요.', 'err');
           try { const k = await api('GET', '/api/kmtime?km=' + km); if (k.t != null) { r.t = k.t; touch(); drawLines(); } } catch (e) { say('#linesMsg', e.message, 'err'); } } } }),
-        el('span', { class: 'chip ' + chip[1], textContent: chip[0] }),
+        chipEl,
         el('span', { class: 'num', textContent: sv?.dur != null ? `길이 ${fmt(sv.dur)}초` : '' }),
         el('span', { class: 'num' + (sv?.warn ? ' warn' : ''), textContent: sv?.gap != null ? `여유 ${fmt(sv.gap)}초${sv.warn ? ' · 다음 줄과 겹칩니다' : ''}` : '' })),
-      el('textarea', { value: r.text, rows: 2, 'aria-label': `${i + 1}번째 줄 문장`, on: { input: (e) => { r.text = e.target.value; r.changed = true; touch(); } } }),
+      el('textarea', { value: r.text, rows: 2, 'aria-label': `${i + 1}번째 줄 문장`, on: { input: (e) => { r.text = e.target.value; r.changed = true; chipEl.textContent = '문장이 바뀜'; chipEl.className = 'chip stale'; touch(); } } }),
       el('div', { class: 'row' },
         act('듣기', () => { const a = $('#listen'); a.src = `/p/audio/narration/n${String(r.from).padStart(2, '0')}.mp3?v=${sv.v}`; a.play(); }, true),
-        act('다시 만들기', () => { heardBy.delete(r.from); return runJob(() => api('POST', `/api/line/${r.from}/tts`), '#linesMsg'); }, false),
+        act('다시 만들기', () => { if (dirtyVoice) return say('#linesMsg', '성우 탭에 저장하지 않은 변경이 있습니다. 먼저 "성우 저장"을 눌러 주세요.', 'err'); heardBy.delete(r.from); return runJob(() => api('POST', `/api/line/${r.from}/tts`), '#linesMsg'); }, false),
         act('받아쓰기 확인', () => runJob(() => api('POST', `/api/line/${r.from}/stt`), '#linesMsg', (res) => { heardBy.set(r.from, res); drawLines(); }), true),
         el('button', { type: 'button', class: 'small', textContent: '삭제', on: { click: () => { rows.splice(i, 1); touch(); drawLines(); } } }), heard)));
   });
   $('#saveLines').disabled = !dirtyLines;
 }
 function touch() {
-  if (!dirtyLines) { dirtyLines = true; say('#linesMsg', '저장하지 않은 변경이 있습니다. 저장한 뒤에 음성을 만들 수 있습니다.'); drawLines(); }
+  if (dirtyLines) return;      // no redraw here: it would take the cursor out of the field being typed in
+  dirtyLines = true; say('#linesMsg', '저장하지 않은 변경이 있습니다. 저장한 뒤에 음성을 만들 수 있습니다.');
+  $('#saveLines').disabled = false; document.querySelectorAll('#lines button.act').forEach((b) => { b.disabled = true; });
 }
 
 // ---------- voice ----------
 const VF = [['#vStab', 'stability', '#oStab'], ['#vSim', 'similarity', '#oSim'], ['#vStyle', 'style', '#oStyle'], ['#vSpeed', 'speed', '#oSpeed']];
 function drawVoice() {
+  if (dirtyVoice) return;
   $('#vId').value = S.voice.voice; $('#vName').value = S.voice.name;
   VF.forEach(([i, k, o]) => { $(i).value = S.voice[k]; $(o).textContent = Number(S.voice[k]).toFixed(2); });
 }
@@ -132,7 +138,7 @@ function drawVoices(list) {
     el('label', { class: 'chk' }, el('input', { type: 'checkbox', 'aria-label': `${v.name} 후보로`, on: { change: (e) => { e.target.checked ? picked.add(v.id) : picked.delete(v.id); } } }), '후보'),
     el('b', { textContent: v.name }), el('span', { class: 'num', textContent: [v.gender, v.age, v.category].filter(Boolean).join(' · ') }),
     /^https:\/\//.test(v.preview) ? el('button', { type: 'button', class: 'small', textContent: '미리 듣기', on: { click: () => { const a = $('#listen'); a.src = v.preview; a.play(); } } }) : null,
-    el('button', { type: 'button', class: 'small', textContent: '이 성우로', on: { click: () => { $('#vId').value = v.id; $('#vName').value = v.name; say('#voiceMsg', '"성우 저장"을 눌러야 정해집니다.'); } } })),
+    el('button', { type: 'button', class: 'small', textContent: '이 성우로', on: { click: () => { $('#vId').value = v.id; $('#vName').value = v.name; dirtyVoice = true; say('#voiceMsg', '"성우 저장"을 눌러야 정해집니다.'); } } })),
     v.desc ? el('p', { class: 'hint', textContent: v.desc }) : null)));
 }
 
@@ -140,7 +146,7 @@ function drawVoices(list) {
 function drawExport() {
   const mb = (n) => (n / 1e6).toFixed(1) + ' MB';
   $('#musicState').textContent = S.files.music ? `music.mp3가 있습니다 (${mb(S.files.music)}).` : '음악 파일이 없습니다. 없어도 나레이션만으로 믹스할 수 있습니다.';
-  if (document.activeElement !== $('#spec')) $('#spec').value = S.files.spec;
+  if (!dirtySpec) $('#spec').value = S.files.spec;
   const missing = S.lines.filter((l) => l.dur == null).length, stale = S.lines.filter((l) => l.state === 'stale').length, over = S.lines.filter((l) => l.warn).length;
   $('#mixState').textContent = (S.files.mix ? `mix.m4a가 있습니다 (${new Date(S.files.mixTime).toLocaleString('ko-KR')}). ` : '아직 믹스가 없습니다. ')
     + (missing ? `음성이 없는 줄이 ${missing}개 있습니다. ` : '') + (stale ? `문장이 바뀐 뒤 음성을 다시 만들지 않은 줄이 ${stale}개 있습니다. ` : '') + (over ? `다음 줄과 겹치는 줄이 ${over}개 있습니다.` : '');
@@ -163,19 +169,22 @@ function showJob(j) {
 let hideJob = null;
 $('#job').addEventListener('click', () => { if (!$('#job').className || $('#job').className === 'failed') $('#job').hidden = !!S?.job && S.job.state !== 'running' ? true : $('#job').hidden; });
 $('#job').title = '끝난 작업 알림은 누르면 닫힙니다';
+function watchJob() {            // follow the running job to its end
+  return new Promise((resolve, reject) => {
+    clearInterval(polling);
+    polling = setInterval(async () => {
+      try {
+        const { job } = await api('GET', '/api/job'); showJob(job);
+        if (job && job.state !== 'running') { clearInterval(polling); job.state === 'done' ? resolve(job) : reject(new Error(job.log[job.log.length - 1] || '작업이 실패했습니다')); }
+      } catch (e) { clearInterval(polling); reject(e); }
+    }, 700);
+  });
+}
 function runJob(start, msgId, onDone) {
   return (async () => {
     try {
       await start();
-      await new Promise((resolve, reject) => {
-        clearInterval(polling);
-        polling = setInterval(async () => {
-          try {
-            const { job } = await api('GET', '/api/job'); showJob(job);
-            if (job && job.state !== 'running') { clearInterval(polling); job.state === 'done' ? resolve(job) : reject(new Error(job.log[job.log.length - 1] || '작업이 실패했습니다')); }
-          } catch (e) { clearInterval(polling); reject(e); }
-        }, 700);
-      }).then(async (job) => { await refresh(); onDone?.(job.result || {}); say(msgId, `${job.label}: 끝났습니다.`, 'ok'); });
+      await watchJob().then(async (job) => { await refresh(); onDone?.(job.result || {}); say(msgId, `${job.label}: 끝났습니다.`, 'ok'); });
     } catch (e) { say(msgId, e.message, 'err'); }
   })();
 }
@@ -186,6 +195,8 @@ function adopt(state, { keepSources = false, keepLines = false } = {}) {
   if (!keepSources || !src) { src = structuredClone(S.sources); drawSources(); }
   if (!keepLines) { rows = S.lines.map((l, i) => ({ t: l.t, text: l.text, from: i, changed: false })); dirtyLines = false; }
   drawLines(); drawVoice(); drawExport(); showJob(S.job);
+  let le = $('#linesErr'); if (!le) { le = el('div', { id: 'linesErr', class: 'note warn', role: 'alert' }); $('#tab-script').prepend(le); }
+  le.hidden = !S.linesError; le.textContent = S.linesError || ''; $('#addLine').disabled = !!S.linesError;
 }
 async function refresh() { adopt(await api('GET', '/api/state'), { keepSources: true, keepLines: dirtyLines }); }
 
@@ -212,9 +223,12 @@ $('#saveLines').addEventListener('click', async () => {
 });
 VF.forEach(([i, , o]) => $(i).addEventListener('input', () => { $(o).textContent = Number($(i).value).toFixed(2); }));
 const voiceForm = () => ({ voice: $('#vId').value.trim(), name: $('#vName').value, stability: +$('#vStab').value, similarity: +$('#vSim').value, style: +$('#vStyle').value, speed: +$('#vSpeed').value });
-$('#saveVoice').addEventListener('click', async () => { try { adopt(await api('PUT', '/api/voice', voiceForm()), { keepSources: true, keepLines: dirtyLines }); say('#voiceMsg', '저장했습니다.', 'ok'); } catch (e) { say('#voiceMsg', e.message, 'err'); } });
+['#vId', '#vName', '#vStab', '#vSim', '#vStyle', '#vSpeed'].forEach((i) => $(i).addEventListener('input', () => { dirtyVoice = true; }));
+$('#spec').addEventListener('input', () => { dirtySpec = true; });
+$('#saveVoice').addEventListener('click', async () => { try { const st = await api('PUT', '/api/voice', voiceForm()); dirtyVoice = false; adopt(st, { keepSources: true, keepLines: dirtyLines }); say('#voiceMsg', '저장했습니다.', 'ok'); } catch (e) { say('#voiceMsg', e.message, 'err'); } });
 $('#voiceAll').addEventListener('click', () => {
   if (dirtyLines) return say('#voiceMsg', '대본에 저장하지 않은 변경이 있습니다. 먼저 저장해 주세요.', 'err');
+  if (dirtyVoice) return say('#voiceMsg', '성우 설정에 저장하지 않은 변경이 있습니다. 먼저 "성우 저장"을 눌러 주세요.', 'err');
   if (!confirm(`대본 ${S.lines.length}줄을 지금 성우로 모두 다시 만듭니다. ElevenLabs 사용량이 듭니다. 계속할까요?`)) return;
   runJob(() => api('POST', '/api/voice/all', { confirm: true }), '#voiceMsg');
 });
@@ -222,19 +236,19 @@ $('#vSearch').addEventListener('click', async () => {
   say('#voiceMsg', '찾는 중…');
   try { drawVoices((await api('GET', `/api/voices?q=${encodeURIComponent($('#vq').value)}${$('#vMine').checked ? '&mine=1' : ''}`)).voices); say('#voiceMsg', ''); } catch (e) { say('#voiceMsg', e.message, 'err'); }
 });
-$('#vSample').addEventListener('click', () => runJob(() => api('POST', '/api/voice/sample', { ids: [...picked] }), '#voiceMsg', (res) => {
+$('#vSample').addEventListener('click', () => runJob(() => api('POST', '/api/voice/sample', { ids: [...picked], settings: voiceForm() }), '#voiceMsg', (res) => {
   const box = $('#samples'); box.textContent = '';
   (res.samples || []).forEach((s) => box.append(el('div', { class: 'item' }, el('div', { class: 'row' }, el('span', { class: 'num grow', textContent: s.id }), el('audio', { controls: true, preload: 'none', src: `/p/${s.file}?v=${Date.now()}` })))));
 }));
 $('#musicFile').addEventListener('change', async (e) => {
   try { adopt(await api('POST', '/api/music/upload', e.target.files[0]), { keepSources: true, keepLines: dirtyLines }); } catch (err) { $('#musicState').textContent = err.message; } e.target.value = '';
 });
-$('#saveSpec').addEventListener('click', async () => { try { adopt(await api('PUT', '/api/music/spec', { text: $('#spec').value }), { keepSources: true, keepLines: dirtyLines }); $('#musicState').textContent = '음악 설정을 저장했습니다.'; } catch (e) { $('#musicState').textContent = e.message; } });
+$('#saveSpec').addEventListener('click', async () => { try { const st = await api('PUT', '/api/music/spec', { text: $('#spec').value }); dirtySpec = false; adopt(st, { keepSources: true, keepLines: dirtyLines }); $('#musicState').textContent = '음악 설정을 저장했습니다.'; } catch (e) { $('#musicState').textContent = e.message; } });
 const expMsg = el('span', { id: 'expMsg', class: 'msg', role: 'status' }); $('#tab-export').append(expMsg);
-$('#genMusic').addEventListener('click', () => { if (confirm('저장된 음악 설정으로 음악을 새로 만듭니다. ElevenLabs 유료 호출입니다. 계속할까요?')) runJob(() => api('POST', '/api/music/generate', { confirm: true }), '#expMsg'); });
+$('#genMusic').addEventListener('click', () => { if (dirtySpec) return say('#expMsg', '음악 설정에 저장하지 않은 변경이 있습니다. 먼저 "설정 저장"을 눌러 주세요.', 'err'); if (confirm('저장된 음악 설정으로 음악을 새로 만듭니다. ElevenLabs 유료 호출입니다. 계속할까요?')) runJob(() => api('POST', '/api/music/generate', { confirm: true }), '#expMsg'); });
 $('#doMix').addEventListener('click', () => runJob(() => api('POST', '/api/mix'), '#expMsg').then(reloadPreview));
 $('#doBuild').addEventListener('click', () => runJob(() => api('POST', '/api/build'), '#expMsg'));
 $('#doVideo').addEventListener('click', () => { if (confirm('분할·통합 영상을 굽습니다. 20–40분쯤 걸리고 그동안 다른 작업은 할 수 없습니다. 계속할까요?')) runJob(() => api('POST', '/api/video', { confirm: true }), '#expMsg'); });
-addEventListener('beforeunload', (e) => { if (dirtyLines) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (dirtyLines || dirtyVoice || dirtySpec) e.preventDefault(); });
 
-api('GET', '/api/state').then((s) => adopt(s)).catch((e) => { document.body.prepend(el('div', { class: 'note warn', textContent: e.message })); });
+api('GET', '/api/state').then((s) => { adopt(s); if (s.job?.state === 'running') watchJob().then(refresh, refresh); }).catch((e) => { document.body.prepend(el('div', { class: 'note warn', textContent: e.message })); });

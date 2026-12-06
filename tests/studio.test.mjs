@@ -24,7 +24,7 @@ const png = () => fs.readFileSync(P('data/dem.png')).subarray(0, 50000);
 function reset() {
   for (const f of ['data/sources.json', 'media', 'audio/narration/made.json', 'audio/narration/voice.json', 'audio/narration/removed', 'audio/voices', 'audio/mix.m4a', 'audio/music/music.mp3', '.env'])
     fs.rmSync(P(f), { recursive: true, force: true });
-  for (const f of fs.readdirSync(P('audio/narration'))) if (/\.mp3(\.txt)?$/.test(f)) fs.rmSync(P('audio/narration', f));
+  for (const f of fs.readdirSync(P('audio/narration'))) if (/\.mp3(\.txt)?$|^\./.test(f)) fs.rmSync(P('audio/narration', f), { recursive: true });
   for (const f of fs.readdirSync(P('audio/music'))) if (/\.bak\.mp3$|\.mp3\.txt$/.test(f)) fs.rmSync(P('audio/music', f));
   fs.writeFileSync(P('audio/narration/lines.json'), origLines);
 }
@@ -115,11 +115,56 @@ test('script: a take follows its line, an edited line is marked, a removed take 
   const kt = await call('GET', '/api/kmtime?km=238'); assert.equal(kt.status, 200); assert.ok(Math.abs(kt.j.t - 43.4) < 0.3, String(kt.j.t));
 });
 
+test('review: a save that fails midway is finished later and takes stay with their lines', async () => {
+  let s = (await call('GET', '/api/state')).j; const was = s.lines.map((l) => ({ text: l.text, dur: l.dur }));
+  fs.rmSync(P('audio/narration/made.json'), { force: true }); fs.mkdirSync(P('audio/narration/made.json/x'), { recursive: true });   // the last write of the save cannot succeed
+  const next = s.lines.map((l, i) => ({ t: l.t, text: l.text, from: i })); [next[0].t, next[1].t] = [next[1].t, next[0].t]; next[4].text = '실패한 저장에서 고친 문장.';
+  assert.equal((await call('PUT', '/api/lines', next)).status, 500);
+  s = (await call('GET', '/api/state')).j; assert.ok(s.linesError, 'the page is told the save is unfinished');
+  assert.equal((await call('PUT', '/api/lines', next)).status, 409, 'no new save on top of an unfinished one');
+  fs.rmSync(P('audio/narration/made.json'), { recursive: true });
+  s = (await call('GET', '/api/state')).j; assert.equal(s.linesError, null);
+  assert.equal(s.lines[0].text, was[1].text); assert.equal(s.lines[0].dur, was[1].dur); assert.equal(s.lines[1].text, was[0].text); assert.equal(s.lines[1].dur, was[0].dur);
+  assert.equal(s.lines[4].state, 'stale'); assert.equal(s.lines[5].state, 'ok'); assert.equal(s.lines[5].dur, was[5].dur);
+  assert.deepEqual(fs.readdirSync(P('audio/narration')).filter((f) => f.startsWith('.')), []);
+});
+
+test('review: an unreadable lines.json is reported, never overwritten', async () => {
+  const f = P('audio/narration/lines.json'), keep = fs.readFileSync(f);
+  for (const bad of ['[[1,"가"],]', '[["1","가"],[2,"나"]]']) {
+    fs.writeFileSync(f, bad);
+    const s = (await call('GET', '/api/state')).j; assert.ok(s.linesError, bad); assert.equal(s.lines.length, 0);
+    assert.equal((await call('PUT', '/api/lines', [{ t: 1, text: '새 줄', from: null }])).status, 409);
+    assert.equal(fs.readFileSync(f, 'utf8'), bad);
+  }
+  fs.writeFileSync(f, keep); assert.equal((await call('GET', '/api/state')).j.linesError, null);
+});
+
+test('review: while a job runs the script cannot be saved and music.mp3 is not touched', async () => {
+  const s = (await call('GET', '/api/state')).j, rows = s.lines.map((l, i) => ({ t: l.t, text: l.text, from: i }));
+  fs.mkdirSync(P('audio/music'), { recursive: true }); fs.writeFileSync(P('audio/music/music.mp3'), Buffer.from('ID3 old music'));
+  if (!fs.existsSync(P('audio/music/spec.json'))) fs.copyFileSync(path.join(PLUGIN, 'examples/ur-haran/music_spec.json'), P('audio/music/spec.json'));
+  assert.equal((await call('POST', '/api/line/0/tts')).status, 200);
+  assert.equal((await call('PUT', '/api/lines', rows.slice(1))).status, 409);
+  assert.equal((await call('POST', '/api/music/generate', { confirm: true })).status, 409);
+  assert.equal(fs.readFileSync(P('audio/music/music.mp3'), 'utf8'), 'ID3 old music');
+  assert.equal((await waitJob()).state, 'done'); assert.equal((await call('GET', '/api/state')).j.lines.length, 12);
+  assert.equal((await call('POST', '/api/music/generate', { confirm: true })).status, 200); assert.equal((await waitJob()).state, 'done');
+  assert.ok(fs.statSync(P('audio/music/music.mp3')).size > 1000); assert.equal(fs.readdirSync(P('audio/music')).filter((x) => x.endsWith('.bak.mp3')).length, 1);
+  fs.rmSync(P('audio/music/music.mp3'));
+});
+
+test('review: a sources.json of the wrong shape still opens', async () => {
+  fs.writeFileSync(P('data/sources.json'), '{"passages":null,"notes":"x","icons":[1],"maps":[null]}');
+  const s = (await call('GET', '/api/state')).j; assert.deepEqual(s.sources, { maps: [], passages: [], notes: [], icons: {} });
+});
+
 test('voice: list, samples, settings', async () => {
   const v = await call('GET', '/api/voices?mine=1'); assert.equal(v.status, 200); assert.match(v.j.voices[0].name, /내 보이스/);
   assert.equal((await call('POST', '/api/voice/sample', { ids: ['bad id!'] })).status, 400);
-  assert.equal((await call('POST', '/api/voice/sample', { ids: ['AAAAAAAAAAAAAAAAAAAA', '../../x'] })).status, 200);
+  assert.equal((await call('POST', '/api/voice/sample', { ids: ['AAAAAAAAAAAAAAAAAAAA', '../../x'], settings: { speed: 0.9, style: 7 } })).status, 200);
   const j = await waitJob(); assert.equal(j.state, 'done'); assert.deepEqual(j.result.samples.map((x) => x.id), ['AAAAAAAAAAAAAAAAAAAA']);
+  assert.ok(j.log.join(' ').includes('--speed 0.9') && j.log.join(' ').includes('--style 0.2'), 'samples use the settings on screen when they are valid');
   assert.equal((await fetch(BASE + '/p/' + j.result.samples[0].file)).status, 200);
   assert.equal((await call('PUT', '/api/voice', { voice: 'x;rm', stability: 0.5, similarity: 0.8, style: 0.2, speed: 1 })).status, 400);
   assert.equal((await call('PUT', '/api/voice', { voice: 'AAAAAAAAAAAAAAAAAAAA', stability: 9, similarity: 0.8, style: 0.2, speed: 1 })).status, 400);
