@@ -98,7 +98,7 @@ template/render/          렌더러와 플레이어 (three.js). 여정별 설정
 template/scripts/         타일 받기, 경로 만들기, 타임라인, 캡처, 믹스, 플레이어 내보내기, ElevenLabs 도우미
 examples/<여정>/          journey.js, waypoints.json, area.json, snap.json, 나레이션, 음악 설정
 skills/bible-journey-motion/SKILL.md
-tests/                    시험 (node --test tests/, tests/browser/*.check.mjs)
+tests/                    시험 (node --test --test-concurrency=1 tests/, tests/browser/*.check.mjs)
 ```
 
 영상은 브라우저에서 프레임을 하나씩 그려 캡처하므로, 같은 설정이면 언제나 같은 영상이 나옵니다.
