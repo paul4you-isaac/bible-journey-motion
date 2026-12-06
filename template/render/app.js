@@ -21,14 +21,21 @@ const T = { introEnd: 4.5, flyEnd: 8, total: J.seconds || 180 };
 T.endIn = T.total - 5.6; T.pullEnd = T.endIn - 0.4; T.journeyEnd = T.pullEnd - 6; T.arrive = T.journeyEnd - DUSK;
 // A reading scene (journey.js `reading`) is put in after the opening: the journey stands still for its length, then goes on.
 // Inside this file the journey keeps its own frame numbers (f, 0..JF-1); the outside world counts the reading in (F, 0..TOTAL_FRAMES-1).
-const RD = J.reading && Array.isArray(J.reading.verses) && J.reading.verses.length && J.reading.seconds > 0 ? J.reading : null;
-const JF = Math.round(T.total * FPS), RA = Math.round(T.introEnd * FPS), RF = RD ? Math.round(RD.seconds * FPS) : 0;
+// `reading` may be a list: the scenes follow one another. `stopReadings` are the same kind of scene at a named stop (added in init, once the timeline is known).
+const asScenes = (x) => (Array.isArray(x) ? x : x ? [x] : []).filter((r) => r && Array.isArray(r.verses) && r.verses.length && r.seconds > 0);
+const JF = Math.round(T.total * FPS), RA = Math.round(T.introEnd * FPS);
+// pauses: the journey stands at its frame `at` for n frames while the scene `rd` plays; `start` is the outside frame it begins at
+const PZ = asScenes(J.reading).map((rd, i) => ({ at: RA, n: Math.round(rd.seconds * FPS), rd, lead: i ? 1 : 1.2 }));
+let PF = 0;
+const layPauses = () => { PZ.sort((a, b) => a.at - b.at); PF = 0; for (const p of PZ) { p.start = p.at + PF; PF += p.n; } };
+layPauses();
 // An end reading (journey.js `endReading`) holds the end card for its length after the journey: the last journey frame stays.
 const ER = J.endReading && Array.isArray(J.endReading.verses) && J.endReading.verses.length && J.endReading.seconds > 0 ? J.endReading : null;
 const EF = ER ? Math.round(ER.seconds * FPS) : 0, ERO = [];
-export const TOTAL_FRAMES = JF + RF + EF;
-const innerF = (F) => (F < RA ? F : F < RA + RF ? RA : Math.min(F - RF, JF - 1));
-const outerF = (f) => (f > RA ? f + RF : f);
+export let TOTAL_FRAMES = JF + PF + EF;
+const innerF = (F) => { let off = 0; for (const p of PZ) { if (F < p.start) break; if (F < p.start + p.n) return p.at; off += p.n; } return Math.min(F - off, JF - 1); };
+const outerF = (f) => { let off = 0; for (const p of PZ) if (f > p.at) off += p.n; return f + off; };
+const inPause = (F) => PZ.some((p) => F >= p.start && F < p.start + p.n);
 const CAPTIONS = J.captions;
 const GEO = J.geo;
 
@@ -77,7 +84,6 @@ function fillText() {           // page text comes from journey.js
     J.titleCard.slice(0, 3).forEach((x, i) => { const e = document.createElement(['b', 'p', 'span'][i]); e.textContent = String(x); c.append(e); });
     $('#endcard').after(c);
   }
-  if (RD && !$('#reading')) buildReading();
   const v = $('#endcard p'); v.textContent = '';
   let verse = J.verse || [];
   const end = (Array.isArray(SRC?.passages) ? SRC.passages : []).find((x) => x && x.endCard && typeof x.text === 'string' && x.text.trim());
@@ -203,7 +209,13 @@ async function init() {
   halo.renderOrder = 6; scene.add(halo);
 
   buildLabels(); buildStopList(); planTimeline();
-  window.TOTAL_FRAMES = TOTAL_FRAMES; window.FLY_END = T.flyEnd + RF / FPS;
+  for (const sr of asScenes(J.stopReadings)) {      // a reading at a named stop: the journey waits there, just after it arrives
+    const st = R.stops.find((x) => x.name === sr.stop), fa = st && st.km > 0 ? phase.findIndex((p) => p.km >= st.km - 0.05) : -1;
+    if (fa >= 0) PZ.push({ at: Math.min(fa + 18, JF - 1), n: Math.round(sr.seconds * FPS), rd: sr, lead: 0 });
+  }
+  layPauses(); TOTAL_FRAMES = JF + PF + EF;
+  PZ.forEach(buildReading); buildBands();
+  window.TOTAL_FRAMES = TOTAL_FRAMES; window.FLY_END = T.flyEnd + PZ.filter((p) => p.at === RA).reduce((a, p) => a + p.n, 0) / FPS;
   window.renderFrame = renderFrame;
   const firstFrame = (test) => { const f = phase.findIndex(test); return outerF(f < 0 ? JF - 1 : f); };
   const places = R.stops.map((s) => ({ name: s.name, km: s.km, frame: s.km <= 0 ? 0 : firstFrame((p) => p.km >= s.km - 0.05), icon: iconOf(s.name) }));
@@ -213,7 +225,7 @@ async function init() {
   window.JOURNEY = { fps: FPS, totalFrames: TOTAL_FRAMES, title: J.title, chapters: CHAPTERS, places, videoUrl: J.videoUrl || null };
   window.frameInfo = frameInfo; window.setMode = setMode;
   const all = (fn) => Array.from({ length: TOTAL_FRAMES }, (_, F) => fn(innerF(F), F));
-  window.DBG = () => ({ km: all((f) => kmAt[f]), a: all((f) => cam[f].a || 0), n: all((f) => phase[f].n), d: all((f) => phase[f].d), w: all((f) => !!phase[f].walk), r: all((f, F) => F >= RA && F < RA + RF), e: all((f, F) => F >= JF + RF) });
+  window.DBG = () => ({ km: all((f) => kmAt[f]), a: all((f) => cam[f].a || 0), n: all((f) => phase[f].n), d: all((f) => phase[f].d), w: all((f) => !!phase[f].walk), r: all((f, F) => inPause(F)), e: all((f, F) => F >= JF + PF) });
   renderFrame(0);
   window.ready = true;
 }
@@ -221,13 +233,14 @@ async function init() {
 // ---------------- reading scene ----------------
 // journey.js: reading: { ref, seconds, verses: [{ n, t, text }], tree: { nodes: [{ id, name, x, y, at, main, note, noteAt, dimAt }], links: [{ a, b, kind, at }] } }
 // t is seconds from the start of the scene. `at` is [verse number, 0..1]: how far into the reading of that verse the thing appears.
-let RDO = [];                     // [element, appear second, kind]
-function buildReading() {
+// Each pause (PZ) gets its own box; p.items is [element, appear second, kind, step-back second].
+function buildReading(p, idx) {
+  const RD = p.rd, RDO = p.items = [];
   const E = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const S = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
   const V = RD.verses, vt = (n) => { const i = V.findIndex((v) => v.n === n); if (i < 0) return 0; return [V[i].t, (i + 1 < V.length ? V[i + 1].t : RD.seconds - 1) - V[i].t]; };
   const when = (at) => { if (!Array.isArray(at)) return 0; const [t0, d] = vt(at[0]); return t0 + d * (at[1] || 0); };
-  const box = E('div'); box.id = 'reading'; RDO = [];
+  const box = E('div', 'reading'); if (idx === 0) box.id = 'reading'; p.box = box;
   const left = E('div', 'rv'); left.append(E('h2', null, RD.ref || ''));
   V.forEach((v, i) => { const p = E('p'); p.append(E('sup', null, String(v.n)), ' ' + v.text); left.append(p); RDO.push([p, v.t, 'verse', i + 1 < V.length ? V[i + 1].t : 1e9]); });
   box.append(left);
@@ -254,15 +267,35 @@ function buildReading() {
   $('#endcard').after(box);
 }
 function drawReading(F) {
-  if (!RD) return; const box = $('#reading'); if (!box) return;
-  const tO = F / FPS, s = tO - T.introEnd, end = T.introEnd + RD.seconds;
-  // comes up under the fading title, leaves to the overview map just before the journey goes on
-  box.style.opacity = smooth(clamp((tO - (T.introEnd - 1.2)) / 1.2, 0, 1)) * (1 - smooth(clamp((tO - (end - 1)) / 1, 0, 1)));
-  for (const [e, t0, kind, t1] of RDO) {
-    let o = smooth(clamp((s - t0) / 0.6, 0, 1));
-    if (kind === 'verse') o *= 1 - 0.5 * smooth(clamp((s - t1) / 0.6, 0, 1));          // a verse already read steps back
-    if (kind === 'node') o *= 1 - 0.55 * smooth(clamp((s - t1) / 0.8, 0, 1));
-    e.style.opacity = o;
+  const tO = F / FPS;
+  for (const p of PZ) {
+    if (!p.box) continue;
+    const s = tO - p.start / FPS, end = p.rd.seconds;
+    // an opening scene comes up under the fading title (or the scene before it); a scene at a stop comes up in its own first second. Each leaves in its last second.
+    const o = smooth(p.lead ? clamp((s + p.lead) / p.lead, 0, 1) : clamp(s, 0, 1)) * (1 - smooth(clamp(s - (end - 1), 0, 1)));
+    if (o === 0 && p.shown === 0) continue;
+    p.box.style.opacity = p.shown = o;
+    for (const [e, t0, kind, t1] of p.items) {
+      let v = smooth(clamp((s - t0) / 0.6, 0, 1));
+      if (kind === 'verse') v *= 1 - 0.5 * smooth(clamp((s - t1) / 0.6, 0, 1));          // a verse already read steps back
+      if (kind === 'node') v *= 1 - 0.55 * smooth(clamp((s - t1) / 0.8, 0, 1));
+      e.style.opacity = v;
+    }
+  }
+  for (const b of BANDS) { const s = tO - b.start / FPS; b.el.style.opacity = smooth(clamp(s / 0.8, 0, 1)) * (1 - smooth(clamp((s - (b.seconds - 0.8)) / 0.8, 0, 1))); }
+}
+// journey.js: bands: [{ stop, seconds, n, text, ref }]: a verse shown under the map from the moment the walkers leave that stop, while it is read
+let BANDS = [];
+function buildBands() {
+  BANDS = [];
+  for (const b of Array.isArray(J.bands) ? J.bands : []) {
+    const st = b && R.stops.find((x) => x.name === b.stop); if (!st || !(b.seconds > 0) || typeof b.text !== 'string') continue;
+    const f1 = phase.findIndex((p) => p.walk && p.km > st.km + 0.01); if (f1 < 0) continue;
+    const el = document.createElement('div'), q = document.createElement('p'); el.className = 'band';
+    if (b.n != null) { const n = document.createElement('sup'); n.textContent = String(b.n); q.append(n, ' '); }
+    q.append(b.text); el.append(q);
+    if (typeof b.ref === 'string') { const r = document.createElement('span'); r.textContent = b.ref; el.append(r); }
+    $('#credit').before(el); BANDS.push({ el, start: outerF(f1), seconds: b.seconds });
   }
 }
 
@@ -314,11 +347,12 @@ function planTimeline() {
     });
   } else {                          // one walk, short holds at the named stops
     const K = R.stops.map((x) => x.km);
-    const walkTotal = T.arrive - T.flyEnd - (K.length - 2) * J.stopHold;
+    const HOLD = R.stops.map((x) => (J.stopHolds && J.stopHolds[x.name] > 0 ? J.stopHolds[x.name] : J.stopHold));   // stopHolds: { name: seconds } for a longer stay at one stop
+    const walkTotal = T.arrive - T.flyEnd - HOLD.slice(1, -1).reduce((a, b) => a + b, 0);
     for (let i = 0; i < K.length - 1; i++) {
       const e0 = effortAt(K[i]), e1 = effortAt(K[i + 1]), dur = (e1 - e0) / effTotal * walkTotal;
       blocks.push({ kind: 'walk', t0: t, t1: t + dur, e0, e1 }); t += dur;
-      if (i < K.length - 2) { blocks.push({ kind: 'hold', t0: t, t1: t + J.stopHold, k: K[i + 1] }); t += J.stopHold; }
+      if (i < K.length - 2) { blocks.push({ kind: 'hold', t0: t, t1: t + HOLD[i + 1], k: K[i + 1] }); t += HOLD[i + 1]; }
     }
     blocks.push({ kind: 'hold', t0: t, t1: 1e9, k: K[K.length - 1] });
   }
@@ -565,7 +599,7 @@ function renderFrame(F) {
     sc.globalAlpha = capEl.style.opacity; sc.fillText(CAPTIONS[ci][1], 1040, 70); sc.globalAlpha = 1;
   }
   $('#endcard').style.opacity = smooth(clamp((t - T.endIn) / 1.0, 0, 1));
-  if (ER) { const s = F / FPS - (T.endIn + RF / FPS); for (const [e, t0, t1] of ERO) e.style.opacity = (0.4 + 0.6 * smooth(clamp((s - t0) / 0.5, 0, 1))) * (1 - 0.4 * smooth(clamp((s - t1) / 0.6, 0, 1))); }
+  if (ER) { const s = F / FPS - (T.endIn + PF / FPS); for (const [e, t0, t1] of ERO) e.style.opacity = (0.4 + 0.6 * smooth(clamp((s - t0) / 0.5, 0, 1))) * (1 - 0.4 * smooth(clamp((s - t1) / 0.6, 0, 1))); }
   const tc = $('#titlecard'); if (tc) tc.style.opacity = 1 - smooth(clamp((t - 3.3) / 1.2, 0, 1));   // held over the opening overview, gone before the fly-in
   return true;
 }

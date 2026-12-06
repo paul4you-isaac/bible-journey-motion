@@ -82,21 +82,27 @@ body.integrated #credit { bottom: 6px; }
 #titlecard b { font-family: "Nanum Myeongjo", serif; font-weight: 800; font-size: 92px; letter-spacing: .02em; }
 #titlecard p { margin-top: 30px; padding-top: 30px; border-top: 2px solid rgba(251,246,234,.55); font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: 40px; min-width: 520px; }
 #titlecard span { margin-top: 22px; font-size: 28px; letter-spacing: .12em; opacity: .92; }
-#reading { position: absolute; inset: 0; z-index: 5; opacity: 0; pointer-events: none; display: grid; grid-template-columns: 46% 54%; align-items: center; gap: 0 40px;
+.reading { position: absolute; inset: 0; z-index: 5; opacity: 0; pointer-events: none; display: grid; grid-template-columns: 46% 54%; align-items: center; gap: 0 40px;
   padding: 80px 90px; box-sizing: border-box; background: rgba(24,19,14,.96); color: #fbf6ea; }
-#reading.solo { grid-template-columns: 1fr; padding: 80px 300px; }
-#reading h2 { font-size: 27px; font-weight: 600; letter-spacing: .12em; color: #e3b56a; padding-bottom: 20px; margin-bottom: 30px; border-bottom: 2px solid rgba(251,246,234,.35); }
-#reading p { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: 37px; line-height: 1.62; margin-bottom: 26px; word-break: keep-all; opacity: 0; }
-#reading sup { font-family: inherit; font-size: 22px; color: #e3b56a; margin-right: 4px; vertical-align: top; position: relative; top: -6px; }
-#reading svg.tree { width: 94%; height: auto; overflow: visible; }
-#reading svg.tree .node rect { fill: rgba(251,246,234,.1); stroke: #fbf6ea; stroke-width: 2.5; }
-#reading svg.tree .node.main rect { fill: #a8452f; stroke: #f3d9b0; }
-#reading svg.tree .node text { fill: #fbf6ea; font-family: "Nanum Myeongjo", serif; font-weight: 800; font-size: 36px; }
-#reading svg.tree text.note { fill: #e3b56a; font-size: 24px; font-weight: 600; }
-#reading svg.tree path { fill: none; stroke: rgba(251,246,234,.75); stroke-width: 3; }
-#reading svg.tree path.spouse { stroke: #e3b56a; stroke-dasharray: 3 9; stroke-linecap: round; stroke-width: 5; }
-#reading svg.tree .node, #reading svg.tree path, #reading svg.tree text.note { opacity: 0; }
+.reading.solo { grid-template-columns: 1fr; padding: 80px 300px; }
+.reading h2 { font-size: 27px; font-weight: 600; letter-spacing: .12em; color: #e3b56a; padding-bottom: 20px; margin-bottom: 30px; border-bottom: 2px solid rgba(251,246,234,.35); }
+.reading p { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: 37px; line-height: 1.62; margin-bottom: 26px; word-break: keep-all; opacity: 0; }
+.reading sup { font-family: inherit; font-size: 22px; color: #e3b56a; margin-right: 4px; vertical-align: top; position: relative; top: -6px; }
+.reading svg.tree { width: 94%; height: auto; overflow: visible; }
+.reading svg.tree .node rect { fill: rgba(251,246,234,.1); stroke: #fbf6ea; stroke-width: 2.5; }
+.reading svg.tree .node.main rect { fill: #a8452f; stroke: #f3d9b0; }
+.reading svg.tree .node text { fill: #fbf6ea; font-family: "Nanum Myeongjo", serif; font-weight: 800; font-size: 36px; }
+.reading svg.tree text.note { fill: #e3b56a; font-size: 24px; font-weight: 600; }
+.reading svg.tree path { fill: none; stroke: rgba(251,246,234,.75); stroke-width: 3; }
+.reading svg.tree path.spouse { stroke: #e3b56a; stroke-dasharray: 3 9; stroke-linecap: round; stroke-width: 5; }
+.reading svg.tree .node, .reading svg.tree path, .reading svg.tree text.note { opacity: 0; }
 #endcard p { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: var(--verse-size, 36px); line-height: 1.6; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+.band { position: absolute; left: 44px; right: 44px; bottom: 58px; z-index: 3; opacity: 0; pointer-events: none; padding: 22px 34px 20px; border-radius: 16px;
+  background: rgba(24,19,14,.82); color: #fbf6ea; text-align: center; }
+.band p { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: 31px; line-height: 1.55; word-break: keep-all; text-wrap: balance; }
+.band sup { font-size: 19px; color: #e3b56a; margin-right: 4px; vertical-align: top; position: relative; top: -4px; }
+.band span { display: block; margin-top: 8px; font-size: 20px; letter-spacing: .1em; color: #e3b56a; }
+body.integrated .band { left: 200px; right: 200px; bottom: 300px; }
 #endcard:has(p.read) { background: rgba(24,19,14,.88); }
 #endcard p.read { max-width: 1480px; word-break: keep-all; text-wrap: balance; }
 #endcard p.read i { display: block; font-style: normal; margin-bottom: .55em; }
