@@ -2,6 +2,7 @@
 export const J = {
   title: '아브람의 우르–하란 여정',
   subtitle: '유프라테스강을 따라 하란으로 · 창 11:31',
+  titleCard: ['아브람의 우르 – 하란 여정', '유프라테스강을 따라 하란으로', '창세기 11장 27-32절'],   // opening title scene (leave out for none)
   source: '고도 AWS Terrain Tiles 실측 · 위성 Esri World Imagery · 추정 경로 약 999 km',
   credit: '위성 Esri World Imagery · 지형 AWS Terrain Tiles · 고도 20배 강조',
   verse: ['데라가 그 아들 아브람과 하란의 아들인 그의 손자 롯과', '그의 며느리 아브람의 아내 사래를 데리고 갈대아 우르를 떠나',

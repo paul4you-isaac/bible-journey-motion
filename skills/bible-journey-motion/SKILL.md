@@ -74,7 +74,7 @@ python3 scripts/build_route.py data
 
 `render/journey.js` 하나에 여정의 모든 글과 설정이 있다. 예시 파일의 주석을 따라 고친다.
 
-- 글: `title`, `subtitle`, `source`, `credit`(고도 강조 배수와 맞출 것), `verse`(끝 화면 성경 본문, 줄 단위), `verseRef`, `captions`(km마다 바뀌는 자막), `geo`(지도 위 지명), `finalLabel`
+- 글: `title`, `subtitle`, `source`, `credit`(고도 강조 배수와 맞출 것), `verse`(끝 화면 성경 본문, 줄 단위), `verseRef`, `captions`(km마다 바뀌는 자막), `geo`(지도 위 지명), `finalLabel`, `titleCard`(도입 타이틀 장면: [제목, 한 줄, 성경 장절]. 처음 3.3초 동안 보이고 4.5초에 사라진다. 빼면 타이틀 장면 없이 시작한다)
 - 낮과 밤: `nights: null`이면 한 번에 걷고 이름 있는 곳에서 `stopHold`초 멈춘다. `nights: { ends: [...] }`이면 하루가 끝나는 km마다 해 질 녘, 밤, 새벽이 지나가고, 그동안 멈춘다. `ordinals`가 있으면 "첫째 날"처럼 표시한다.
 - 규모에 따라 함께 바꾸는 값. 아래 표에서 가까운 줄을 고르고 중간이면 사이 값을 쓴다.
 

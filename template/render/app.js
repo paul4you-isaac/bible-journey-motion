@@ -63,6 +63,11 @@ function fillText() {           // page text comes from journey.js
   document.title = `${J.title} — 고도와 지도`;
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = J[el.dataset.t] ?? ''; });
   if (J.verseSize) document.documentElement.style.setProperty('--verse-size', J.verseSize + 'px');
+  if (Array.isArray(J.titleCard) && J.titleCard.length && !$('#titlecard')) {   // opening title scene: [title, line, reference]
+    const c = document.createElement('div'); c.id = 'titlecard';
+    J.titleCard.slice(0, 3).forEach((x, i) => { const e = document.createElement(['b', 'p', 'span'][i]); e.textContent = String(x); c.append(e); });
+    $('#endcard').after(c);
+  }
   const v = $('#endcard p'); v.textContent = '';
   let verse = J.verse || [];
   const end = (Array.isArray(SRC?.passages) ? SRC.passages : []).find((x) => x && x.endCard && typeof x.text === 'string' && x.text.trim());
@@ -495,6 +500,7 @@ function renderFrame(f) {
     sc.globalAlpha = capEl.style.opacity; sc.fillText(CAPTIONS[ci][1], 1040, 70); sc.globalAlpha = 1;
   }
   $('#endcard').style.opacity = smooth(clamp((t - T.endIn) / 1.0, 0, 1));
+  const tc = $('#titlecard'); if (tc) tc.style.opacity = 1 - smooth(clamp((t - 3.3) / 1.2, 0, 1));   // held over the opening overview, gone before the fly-in
   return true;
 }
 

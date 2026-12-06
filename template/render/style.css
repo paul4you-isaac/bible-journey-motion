@@ -77,6 +77,11 @@ body.integrated #credit { bottom: 6px; }
 
 #endcard { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; z-index: 5; opacity: 0;
   background: rgba(30,24,18,.55); color: #fbf6ea; }
+#titlecard { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; z-index: 5; opacity: 0; pointer-events: none;
+  background: rgba(24,19,14,.88); color: #fbf6ea; text-shadow: 0 2px 14px rgba(0,0,0,.65); }
+#titlecard b { font-family: "Nanum Myeongjo", serif; font-weight: 800; font-size: 92px; letter-spacing: .02em; }
+#titlecard p { margin-top: 30px; padding-top: 30px; border-top: 2px solid rgba(251,246,234,.55); font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: 40px; min-width: 520px; }
+#titlecard span { margin-top: 22px; font-size: 28px; letter-spacing: .12em; opacity: .92; }
 #endcard p { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: var(--verse-size, 36px); line-height: 1.6; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
 #endcard span { margin-top: 18px; font-size: 24px; letter-spacing: .1em; opacity: .9; }
 

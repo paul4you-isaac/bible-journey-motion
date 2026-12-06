@@ -31,6 +31,12 @@ async function api() {
       assert.equal(J.places.length, 7);
       assert.equal((await info(5399)).chapter, 9);
     }
+    // title scene: journeys that set titleCard open on it; it is gone before the walk starts
+    const card = (f) => page.evaluate((f) => { window.renderFrame(f); const c = document.querySelector('#titlecard'); return c ? { op: Number(getComputedStyle(c).opacity), text: [...c.children].map((x) => x.textContent) } : null; }, f);
+    if (name === 'ur') {
+      const c0 = await card(0); assert.deepEqual(c0.text, ['아브람의 우르 – 하란 여정', '유프라테스강을 따라 하란으로', '창세기 11장 27-32절']); assert.equal(c0.op, 1);
+      assert.equal((await card(90)).op, 1); const mid = (await card(120)).op; assert.ok(mid > 0 && mid < 1, String(mid)); assert.equal((await card(140)).op, 0); assert.equal((await card(5300)).op, 0);
+    } else assert.equal(await card(0), null);
     await page.evaluate(() => window.renderFrame(1500));
     assert.equal(await page.evaluate(() => window.lastFrame), 1500);
     await page.evaluate(() => window.setMode('integrated'));
