@@ -41,10 +41,11 @@ export function resolveCards(sources, places) {
   return cards.sort((a, b) => a.km - b.km);
 }
 
-export function cardAt(cards, km) {
+// span: how many km past its place a card stays up (the player gives a short stretch, so a card does not sit over the map for the whole leg)
+export function cardAt(cards, km, span = Infinity) {
   let hit = null;
   for (const c of cards) if (c.km <= km + 0.05) hit = c;
-  return hit;
+  return hit && km - hit.km <= span ? hit : null;
 }
 
 export function fmtTime(sec) {

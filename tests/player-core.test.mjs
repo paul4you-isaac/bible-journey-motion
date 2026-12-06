@@ -32,6 +32,7 @@ test('resolveCards skips entries it cannot place', () => {
   assert.deepEqual(resolveCards({ passages: 'x', notes: 3 }, places), []);
   assert.equal(cardAt(cards, 100), null); assert.equal(cardAt(cards, 480).title, '강'); assert.equal(cardAt(cards, 999).title, '창 11:31');
   assert.equal(cardAt(cards, 998.96).title, '창 11:31');
+  assert.equal(cardAt(cards, 480, 40).title, '강'); assert.equal(cardAt(cards, 700, 40), null);
 });
 test('fmtTime', () => {
   assert.equal(fmtTime(64.2), '1:04'); assert.equal(fmtTime(180), '3:00'); assert.equal(fmtTime(0), '0:00');

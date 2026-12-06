@@ -14,7 +14,7 @@ const SOUND = 'M4 9v6h4l5 4V5L8 9zM16 8.5a4.5 4.5 0 0 1 0 7v-7z', MUTED = 'M4 9v
 const wrap = $('#stageWrap'), stage = $('#stage'), seek = $('#seek');
 let JN = null, fps = 30, last = 0, shown = -1;
 let playing = false, rate = 1, clockT = 0, clockAt = 0, audio = null, dragging = false;
-let lines = [], cards = [], subsOn = true, hinted = false, lastCard = null;
+let lines = [], cards = [], cardSpan = Infinity, subsOn = true, hinted = false, lastCard = null;
 
 function fit() {                       // scale the fixed 1920x1080 stage into the space above the bar
   document.body.classList.toggle('narrow', innerWidth < 700);
@@ -52,7 +52,7 @@ function draw(f) {
   const verse = !document.body.classList.contains('narrow') && lit('.reading, .band, #endcard');
   const line = subsOn && !verse ? lineAt(lines, t) : null;
   $('#subs').hidden = !line; if (line) $('#subs').textContent = line.text;
-  const card = verse ? null : cardAt(cards, info.km);
+  const card = verse || info.km < 0.05 ? null : cardAt(cards, info.km, cardSpan);   // no card before the walkers set out
   if (card !== lastCard) {
     lastCard = card; const el = $('#card'); el.hidden = !card;
     if (card) { el.className = card.kind; el.querySelector('h3').textContent = card.title; el.querySelector('p').textContent = card.text; el.scrollTop = 0; }
@@ -137,6 +137,7 @@ async function start() {
   const [cfg, sources] = await Promise.all([getJSON(UP + 'data/player.json'), getJSON(UP + 'data/sources.json')]);
   lines = Array.isArray(cfg?.lines) ? cfg.lines.filter((l) => l && typeof l.t === 'number' && typeof l.dur === 'number' && typeof l.text === 'string') : [];
   cards = resolveCards(sources, JN.places);
+  cardSpan = window.frameInfo(last).km * 0.04;   // about eight seconds of walking past the place
   if (typeof cfg?.audio === 'string' && cfg.audio) { audio = loadAudio(UP + cfg.audio); $('#btnSound').hidden = false; }
   $('#btnSubs').hidden = !lines.length; document.body.classList.toggle('nosubs', !lines.length);
   $('#btnFull').hidden = !document.fullscreenEnabled;
