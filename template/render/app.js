@@ -23,8 +23,11 @@ T.endIn = T.total - 5.6; T.pullEnd = T.endIn - 0.4; T.journeyEnd = T.pullEnd - 6
 // Inside this file the journey keeps its own frame numbers (f, 0..JF-1); the outside world counts the reading in (F, 0..TOTAL_FRAMES-1).
 const RD = J.reading && Array.isArray(J.reading.verses) && J.reading.verses.length && J.reading.seconds > 0 ? J.reading : null;
 const JF = Math.round(T.total * FPS), RA = Math.round(T.introEnd * FPS), RF = RD ? Math.round(RD.seconds * FPS) : 0;
-export const TOTAL_FRAMES = JF + RF;
-const innerF = (F) => (F < RA ? F : F < RA + RF ? RA : F - RF);
+// An end reading (journey.js `endReading`) holds the end card for its length after the journey: the last journey frame stays.
+const ER = J.endReading && Array.isArray(J.endReading.verses) && J.endReading.verses.length && J.endReading.seconds > 0 ? J.endReading : null;
+const EF = ER ? Math.round(ER.seconds * FPS) : 0, ERO = [];
+export const TOTAL_FRAMES = JF + RF + EF;
+const innerF = (F) => (F < RA ? F : F < RA + RF ? RA : Math.min(F - RF, JF - 1));
 const outerF = (f) => (f > RA ? f + RF : f);
 const CAPTIONS = J.captions;
 const GEO = J.geo;
@@ -83,6 +86,11 @@ function fillText() {           // page text comes from journey.js
     $('#endcard span').textContent = typeof end.ref === 'string' ? end.ref : '';
     const longest = Math.max(...verse.map((x) => x.length));
     document.documentElement.style.setProperty('--verse-size', Math.max(22, Math.min(40, Math.floor(1500 / longest))) + 'px');
+  }
+  if (ER) {                      // end reading: one block a verse, lit as it is read (t: seconds from when the end card starts to appear)
+    v.classList.add('read'); ERO.length = 0; $('#endcard span').textContent = typeof ER.ref === 'string' ? ER.ref : (J.verseRef ?? '');
+    ER.verses.forEach((x, i, a) => { const e = document.createElement('i'), n = document.createElement('sup'); n.textContent = String(x.n); e.append(n, ' ' + x.text); v.append(e); ERO.push([e, x.t, i + 1 < a.length ? a[i + 1].t : 1e9]); });
+    return;
   }
   verse.forEach((line, i, a) => {
     v.append((i === 0 ? '“' : '') + line + (i === a.length - 1 ? '”' : ''));
@@ -205,7 +213,7 @@ async function init() {
   window.JOURNEY = { fps: FPS, totalFrames: TOTAL_FRAMES, title: J.title, chapters: CHAPTERS, places, videoUrl: J.videoUrl || null };
   window.frameInfo = frameInfo; window.setMode = setMode;
   const all = (fn) => Array.from({ length: TOTAL_FRAMES }, (_, F) => fn(innerF(F), F));
-  window.DBG = () => ({ km: all((f) => kmAt[f]), a: all((f) => cam[f].a || 0), n: all((f) => phase[f].n), d: all((f) => phase[f].d), w: all((f) => !!phase[f].walk), r: all((f, F) => F >= RA && F < RA + RF) });
+  window.DBG = () => ({ km: all((f) => kmAt[f]), a: all((f) => cam[f].a || 0), n: all((f) => phase[f].n), d: all((f) => phase[f].d), w: all((f) => !!phase[f].walk), r: all((f, F) => F >= RA && F < RA + RF), e: all((f, F) => F >= JF + RF) });
   renderFrame(0);
   window.ready = true;
 }
@@ -557,6 +565,7 @@ function renderFrame(F) {
     sc.globalAlpha = capEl.style.opacity; sc.fillText(CAPTIONS[ci][1], 1040, 70); sc.globalAlpha = 1;
   }
   $('#endcard').style.opacity = smooth(clamp((t - T.endIn) / 1.0, 0, 1));
+  if (ER) { const s = F / FPS - (T.endIn + RF / FPS); for (const [e, t0, t1] of ERO) e.style.opacity = (0.4 + 0.6 * smooth(clamp((s - t0) / 0.5, 0, 1))) * (1 - 0.4 * smooth(clamp((s - t1) / 0.6, 0, 1))); }
   const tc = $('#titlecard'); if (tc) tc.style.opacity = 1 - smooth(clamp((t - 3.3) / 1.2, 0, 1));   // held over the opening overview, gone before the fly-in
   return true;
 }

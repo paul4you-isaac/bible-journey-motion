@@ -9,7 +9,7 @@ const d = await pg.evaluate(() => window.DBG());
 const flyEnd = await pg.evaluate(() => window.FLY_END);
 const out = []; let cur = null;
 for (let f = 0; f < d.km.length; f++) {
-  const kind = d.r?.[f] ? 'reading' : d.w[f] ? 'walk' : (f < flyEnd * 30 ? 'intro' : d.n[f] > 0.5 ? 'night' : 'hold');
+  const kind = d.e?.[f] ? 'closing' : d.r?.[f] ? 'reading' : d.w[f] ? 'walk' : (f < flyEnd * 30 ? 'intro' : d.n[f] > 0.5 ? 'night' : 'hold');
   if (!cur || cur.kind !== kind) { if (cur) out.push(cur); cur = { kind, d: d.d[f], t0: f / 30, k0: d.km[f] }; }
   cur.t1 = (f + 1) / 30; cur.k1 = d.km[f];
 }
