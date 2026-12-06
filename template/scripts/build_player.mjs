@@ -15,6 +15,8 @@ const src = (...p) => path.join(ROOT, ...p), dst = (...p) => path.join(OUT, ...p
 const has = (...p) => fs.existsSync(src(...p));
 
 // ---- checks before anything is written
+const version = has('VERSION') ? Number(fs.readFileSync(src('VERSION'), 'utf8')) || 1 : 1;   // projects from before the player have no VERSION
+if (version < 2) stop('this project is older than the player. Update it first:  sh <plugin>/bin/update_journey.sh ' + ROOT);
 if (OUT === ROOT || ROOT.startsWith(OUT + path.sep)) stop(`cannot build into the project folder itself: ${OUT}`);
 if (fs.existsSync(OUT) && fs.readdirSync(OUT).length) {
   const mine = fs.existsSync(dst('index.html')) && fs.existsSync(dst('data', 'player.json'));

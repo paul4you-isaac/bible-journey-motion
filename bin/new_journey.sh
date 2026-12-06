@@ -10,8 +10,8 @@ DST="$1"; EX="${2:-ur-haran}"
 if [ -e "$DST" ] && [ -n "$(ls -A "$DST" 2>/dev/null)" ]; then
   echo "refusing to write into a folder that is not empty: $DST"; exit 1
 fi
-mkdir -p "$DST"/data "$DST"/audio/narration "$DST"/audio/music "$DST"/audio/sfx "$DST"/output "$DST"/logs
-cp -R "$ROOT/template/render" "$ROOT/template/scripts" "$ROOT/template/package.json" "$DST/"
+mkdir -p "$DST"/data "$DST"/media "$DST"/audio/narration "$DST"/audio/music "$DST"/audio/sfx "$DST"/output "$DST"/logs
+cp -R "$ROOT/template/render" "$ROOT/template/scripts" "$ROOT/template/package.json" "$ROOT/template/VERSION" "$DST/"
 E="$ROOT/examples/$EX"
 cp "$E/journey.js" "$DST/render/journey.js"
 cp "$E/waypoints.json" "$E/area.json" "$DST/data/"
@@ -34,6 +34,9 @@ audio/mix.m4a
 audio/music/*.plan.json
 stills/
 output/
+player/
+render.bak/
+scripts.bak/
 logs/
 GI
 cd "$DST"

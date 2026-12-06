@@ -82,3 +82,36 @@ test('mix without music, then the build carries the audio', () => {
     assert.ok(!walk(out).some((f) => /\.mp3$/.test(f)));
   } finally { clean(); }
 });
+
+const PLUGIN = path.resolve(import.meta.dirname, '..');
+const update = (d) => spawnSync('sh', [path.join(PLUGIN, 'bin/update_journey.sh'), d], { encoding: 'utf8' });
+
+test('project version: build asks for an update, update_journey.sh brings the template in and keeps journey.js', () => {
+  const ver = path.join(dir, 'VERSION');
+  assert.equal(fs.readFileSync(ver, 'utf8').trim(), '2');
+  const before = fs.readFileSync(path.join(dir, 'render/journey.js'), 'utf8') + '// my edit\n';
+  fs.writeFileSync(path.join(dir, 'render/journey.js'), before);
+  try {
+    fs.rmSync(ver); fs.rmSync(path.join(dir, 'render/player.html'));
+    const b = build(); assert.equal(b.status, 1); assert.match(b.stderr, /update_journey\.sh/);
+    const u = update(dir); assert.equal(u.status, 0, u.stderr + u.stdout);
+    assert.ok(fs.existsSync(path.join(dir, 'render/player.html')));
+    assert.equal(fs.readFileSync(path.join(dir, 'render/journey.js'), 'utf8'), before);
+    assert.equal(fs.readFileSync(ver, 'utf8').trim(), '2');
+    assert.ok(fs.existsSync(path.join(dir, 'render.bak/journey.js')) && fs.existsSync(path.join(dir, 'scripts.bak/page.mjs')));
+    assert.ok(fs.existsSync(path.join(dir, 'data/route.json')) && fs.existsSync(path.join(dir, 'node_modules/three')));
+    assert.equal(update(dir).status, 0, 'a second run replaces the old backups');
+    assert.equal(build().status, 0);
+  } finally { for (const d of ['render.bak', 'scripts.bak']) fs.rmSync(path.join(dir, d), { recursive: true, force: true }); }
+});
+
+test('update_journey.sh leaves a folder alone when it has no journey.js', () => {
+  const d = path.join(dir, '..', 'not-a-project');
+  fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(path.join(d, 'render'), { recursive: true }); fs.mkdirSync(path.join(d, 'scripts'));
+  fs.writeFileSync(path.join(d, 'render/app.js'), 'old');
+  try {
+    assert.equal(update(d).status, 1);
+    assert.equal(fs.readFileSync(path.join(d, 'render/app.js'), 'utf8'), 'old'); assert.ok(!fs.existsSync(path.join(d, 'render.bak')));
+    assert.equal(update(path.join(d, 'nothing')).status, 1);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
