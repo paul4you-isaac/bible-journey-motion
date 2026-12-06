@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2), pi = argv.indexOf('--port');
-const PORT = pi >= 0 ? Number(argv[pi + 1]) : 4190;
+const PORT = pi >= 0 ? Number(argv[pi + 1]) : 4280;
 const projArg = argv.find((a, i) => !a.startsWith('--') && (pi < 0 || i !== pi + 1));
 const die = (m) => { console.error(m); process.exit(1); };
 if (!projArg) die('usage: node studio/server.mjs <project-dir> [--port N] [--no-open]');

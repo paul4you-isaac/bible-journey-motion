@@ -18,6 +18,10 @@ if not os.path.exists('audio/music/music.mp3'):      # narration only
     print('mixed', len(LINES), 'lines,', DUR, 's, 음악 없음 (audio/music/music.mp3 not found: narration only)')
     sys.exit(0)
 r = 0.9
+# a reading scene after the opening is voice only: the music comes in as it ends, so a 180 s track still closes with the journey
+rd = [x for x in TL if x['kind'] == 'reading']
+m0 = max(0.0, rd[-1]['t1'] - 3.0) if rd else 0.0
+mdelay = f"adelay={int(m0 * 1000)}:all=1,afade=t=in:st={m0}:d=3," if rd else ''
 d = '+'.join(f"clip((t-{a:.2f})/{r},0,1)*clip(({b:.2f}-t)/{r},0,1)" for a, b in nights) or '0'   # 0 day .. 1 night
 amb = has_night and os.path.exists('audio/sfx/night.mp3')
 ins = ['-i', 'audio/music/music.mp3'] + (['-i', 'audio/sfx/night.mp3'] if amb else [])
@@ -26,7 +30,7 @@ ins += sum([['-i', f'audio/narration/n{i:02d}.mp3'] for i in range(len(LINES))],
 narr = ''.join(f"[{i + off}:a]adelay={int(t * 1000)}:all=1,aformat=sample_rates=48000:channel_layouts=stereo[n{i}];" for i, (t, _) in enumerate(LINES))
 fc = (narr + ''.join(f"[n{i}]" for i in range(len(LINES))) + f"amix=inputs={len(LINES)}:normalize=0,apad=whole_dur={DUR},loudnorm=I=-16:TP=-2[nar];"
   "[nar]asplit[nar1][key];"
-  f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.42,volume='pow(10,(-7*({d}))/20)':eval=frame,afade=t=out:st={DUR - 5}:d=5[mus];"
+  f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,{mdelay}volume=0.42,volume='pow(10,(-7*({d}))/20)':eval=frame,afade=t=out:st={DUR - 5}:d=5[mus];"
   "[mus][key]sidechaincompress=threshold=0.03:ratio=5:attack=30:release=500[duck];")
 if amb:
     fc += (f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,aloop=loop=-1:size=2147483647,atrim=0:{DUR},volume=3.2,volume='{d}':eval=frame[amb];"

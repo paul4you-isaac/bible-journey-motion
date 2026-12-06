@@ -19,7 +19,13 @@ const FLAT = J.flatGrade ?? 0.02;     // |grade| below this reads as flat ground
 const T = { introEnd: 4.5, flyEnd: 8, total: J.seconds || 180 };
 // arrival comes DUSK seconds before journeyEnd in both modes (a short settle before the camera pulls out)
 T.endIn = T.total - 5.6; T.pullEnd = T.endIn - 0.4; T.journeyEnd = T.pullEnd - 6; T.arrive = T.journeyEnd - DUSK;
-export const TOTAL_FRAMES = Math.round(T.total * FPS);
+// A reading scene (journey.js `reading`) is put in after the opening: the journey stands still for its length, then goes on.
+// Inside this file the journey keeps its own frame numbers (f, 0..JF-1); the outside world counts the reading in (F, 0..TOTAL_FRAMES-1).
+const RD = J.reading && Array.isArray(J.reading.verses) && J.reading.verses.length && J.reading.seconds > 0 ? J.reading : null;
+const JF = Math.round(T.total * FPS), RA = Math.round(T.introEnd * FPS), RF = RD ? Math.round(RD.seconds * FPS) : 0;
+export const TOTAL_FRAMES = JF + RF;
+const innerF = (F) => (F < RA ? F : F < RA + RF ? RA : F - RF);
+const outerF = (f) => (f > RA ? f + RF : f);
 const CAPTIONS = J.captions;
 const GEO = J.geo;
 
@@ -68,6 +74,7 @@ function fillText() {           // page text comes from journey.js
     J.titleCard.slice(0, 3).forEach((x, i) => { const e = document.createElement(['b', 'p', 'span'][i]); e.textContent = String(x); c.append(e); });
     $('#endcard').after(c);
   }
+  if (RD && !$('#reading')) buildReading();
   const v = $('#endcard p'); v.textContent = '';
   let verse = J.verse || [];
   const end = (Array.isArray(SRC?.passages) ? SRC.passages : []).find((x) => x && x.endCard && typeof x.text === 'string' && x.text.trim());
@@ -188,18 +195,67 @@ async function init() {
   halo.renderOrder = 6; scene.add(halo);
 
   buildLabels(); buildStopList(); planTimeline();
-  window.TOTAL_FRAMES = TOTAL_FRAMES; window.FLY_END = T.flyEnd;
+  window.TOTAL_FRAMES = TOTAL_FRAMES; window.FLY_END = T.flyEnd + RF / FPS;
   window.renderFrame = renderFrame;
-  const firstFrame = (test) => { const f = phase.findIndex(test); return f < 0 ? TOTAL_FRAMES - 1 : f; };
+  const firstFrame = (test) => { const f = phase.findIndex(test); return outerF(f < 0 ? JF - 1 : f); };
   const places = R.stops.map((s) => ({ name: s.name, km: s.km, frame: s.km <= 0 ? 0 : firstFrame((p) => p.km >= s.km - 0.05), icon: iconOf(s.name) }));
   CHAPTERS = NIGHTS
     ? NIGHTS.ends.map((_, d) => ({ name: NIGHTS.ordinals?.[d] ? `${NIGHTS.ordinals[d]} 날` : `${d + 1}일째`, frame: d === 0 ? 0 : firstFrame((p) => p.walk && p.d === d) }))
     : places.map((p) => ({ name: p.name, frame: p.frame }));
   window.JOURNEY = { fps: FPS, totalFrames: TOTAL_FRAMES, title: J.title, chapters: CHAPTERS, places, videoUrl: J.videoUrl || null };
   window.frameInfo = frameInfo; window.setMode = setMode;
-  window.DBG = () => ({ km: kmAt, a: cam.map((c) => c.a || 0), n: phase.map((p) => p.n), d: phase.map((p) => p.d), w: phase.map((p) => !!p.walk) });
+  const all = (fn) => Array.from({ length: TOTAL_FRAMES }, (_, F) => fn(innerF(F), F));
+  window.DBG = () => ({ km: all((f) => kmAt[f]), a: all((f) => cam[f].a || 0), n: all((f) => phase[f].n), d: all((f) => phase[f].d), w: all((f) => !!phase[f].walk), r: all((f, F) => F >= RA && F < RA + RF) });
   renderFrame(0);
   window.ready = true;
+}
+
+// ---------------- reading scene ----------------
+// journey.js: reading: { ref, seconds, verses: [{ n, t, text }], tree: { nodes: [{ id, name, x, y, at, main, note, noteAt, dimAt }], links: [{ a, b, kind, at }] } }
+// t is seconds from the start of the scene. `at` is [verse number, 0..1]: how far into the reading of that verse the thing appears.
+let RDO = [];                     // [element, appear second, kind]
+function buildReading() {
+  const E = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const S = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const V = RD.verses, vt = (n) => { const i = V.findIndex((v) => v.n === n); if (i < 0) return 0; return [V[i].t, (i + 1 < V.length ? V[i + 1].t : RD.seconds - 1) - V[i].t]; };
+  const when = (at) => { if (!Array.isArray(at)) return 0; const [t0, d] = vt(at[0]); return t0 + d * (at[1] || 0); };
+  const box = E('div'); box.id = 'reading'; RDO = [];
+  const left = E('div', 'rv'); left.append(E('h2', null, RD.ref || ''));
+  V.forEach((v, i) => { const p = E('p'); p.append(E('sup', null, String(v.n)), ' ' + v.text); left.append(p); RDO.push([p, v.t, 'verse', i + 1 < V.length ? V[i + 1].t : 1e9]); });
+  box.append(left);
+  const tr = RD.tree;
+  if (tr && Array.isArray(tr.nodes)) {
+    const W = 1000, H = 800, NW = 172, NH = 68, svg = S('svg', { viewBox: `0 0 ${W} ${H}`, class: 'tree' });
+    const pos = Object.fromEntries(tr.nodes.map((n) => [n.id, { x: n.x * W, y: n.y * H }]));
+    for (const l of tr.links || []) {
+      const a = pos[l.a], b = pos[l.b]; if (!a || !b) continue; let d;
+      if (l.kind === 'spouse') d = Math.abs(a.y - b.y) < 1 ? `M${a.x + Math.sign(b.x - a.x) * NW / 2},${a.y} H${b.x - Math.sign(b.x - a.x) * NW / 2}`
+        : `M${a.x},${a.y + NH / 2} Q${a.x},${b.y} ${b.x - Math.sign(b.x - a.x) * NW / 2},${b.y}`;
+      else { const m = (a.y + b.y) / 2; d = `M${a.x},${a.y + NH / 2} V${m} H${b.x} V${b.y - NH / 2}`; }
+      const e = S('path', { d, class: l.kind === 'spouse' ? 'spouse' : 'child' }); svg.append(e); RDO.push([e, when(l.at), 'link']);
+    }
+    for (const n of tr.nodes) {
+      const { x, y } = pos[n.id], g = S('g', { class: 'node' + (n.main ? ' main' : '') });
+      g.append(S('rect', { x: x - NW / 2, y: y - NH / 2, width: NW, height: NH, rx: NH / 2 }));
+      const t = S('text', { x, y: y + 13, 'text-anchor': 'middle' }); t.textContent = n.name; g.append(t); svg.append(g);
+      RDO.push([g, when(n.at), 'node', n.dimAt ? when(n.dimAt) : 1e9]);
+      if (n.note) { const nt = n.notePos === 'above-right' ? S('text', { x: x + 16, y: y - NH / 2 - 14, 'text-anchor': 'start', class: 'note' }) : S('text', { x, y: y + NH / 2 + 34, 'text-anchor': 'middle', class: 'note' }); nt.textContent = n.note; svg.append(nt); RDO.push([nt, when(n.noteAt || n.at), 'note']); }
+    }
+    box.append(svg);
+  } else box.classList.add('solo');
+  $('#endcard').after(box);
+}
+function drawReading(F) {
+  if (!RD) return; const box = $('#reading'); if (!box) return;
+  const tO = F / FPS, s = tO - T.introEnd, end = T.introEnd + RD.seconds;
+  // comes up under the fading title, leaves to the overview map just before the journey goes on
+  box.style.opacity = smooth(clamp((tO - (T.introEnd - 1.2)) / 1.2, 0, 1)) * (1 - smooth(clamp((tO - (end - 1)) / 1, 0, 1)));
+  for (const [e, t0, kind, t1] of RDO) {
+    let o = smooth(clamp((s - t0) / 0.6, 0, 1));
+    if (kind === 'verse') o *= 1 - 0.5 * smooth(clamp((s - t1) / 0.6, 0, 1));          // a verse already read steps back
+    if (kind === 'node') o *= 1 - 0.55 * smooth(clamp((s - t1) / 0.8, 0, 1));
+    e.style.opacity = o;
+  }
 }
 
 // ---------------- player API ----------------
@@ -207,9 +263,9 @@ let CHAPTERS = [];
 const iconOf = (name) => { const v = SRC?.icons && !Array.isArray(SRC.icons) ? SRC.icons[name] : null; return typeof v === 'string' && v ? v : null; };
 const captionIdx = (km) => { let ci = 0; for (let i = 0; i < CAPTIONS.length; i++) if (km >= CAPTIONS[i][0]) ci = i; return ci; };
 function frameInfo(f) {
-  f = clamp(Math.round(f), 0, TOTAL_FRAMES - 1);
-  const km = kmAt[f]; let chapter = 0;
-  for (let i = 0; i < CHAPTERS.length; i++) if (CHAPTERS[i].frame <= f) chapter = i;
+  const F = clamp(Math.round(f), 0, TOTAL_FRAMES - 1);
+  const km = kmAt[innerF(F)]; let chapter = 0;
+  for (let i = 0; i < CHAPTERS.length; i++) if (CHAPTERS[i].frame <= F) chapter = i;
   return { km, elev: Math.round(elevAtKm(km)), chapter, caption: CAPTIONS[captionIdx(km)][1] };
 }
 function setMode(mode) {          // 'split' or 'integrated', without reloading
@@ -258,7 +314,7 @@ function planTimeline() {
     }
     blocks.push({ kind: 'hold', t0: t, t1: 1e9, k: K[K.length - 1] });
   }
-  for (let f = 0; f < TOTAL_FRAMES; f++) {
+  for (let f = 0; f < JF; f++) {
     const tt = f / FPS;
     let ph;
     if (tt < T.flyEnd) {
@@ -303,7 +359,7 @@ function planTimeline() {
   const climb = gauss(climbRaw, 45, (r) => r.a);
   const box = new THREE.Box3().setFromPoints(routeW), ctr = box.getCenter(new THREE.Vector3());
   const over = { t: new THREE.Vector3(ctr.x + 40, 0, ctr.z + 120), h: 0.18, pitch: 0.92, dist: 2350 };
-  for (let f = 0; f < TOTAL_FRAMES; f++) {
+  for (let f = 0; f < JF; f++) {
     const tt = f / FPS;
     const a = smooth(clamp(climb[f] * 1.25, 0, 1));
     const follow = { t: new THREE.Vector3(tx[f], ty[f] * 0.6 + 6 * a, tz[f]), h: hs[f] + 0.85 * a, pitch: 0.70 - 0.40 * a, dist: J.followDist - (J.followPull ?? 0.2 * J.followDist) * a, a };
@@ -420,8 +476,9 @@ function drawChart(cv, km, o) {
 }
 
 // ---------------- frame ----------------
-function renderFrame(f) {
-  f = clamp(f, 0, TOTAL_FRAMES - 1); window.lastFrame = f;
+function renderFrame(F) {
+  F = clamp(F, 0, TOTAL_FRAMES - 1); window.lastFrame = F;
+  const f = innerF(F); drawReading(F);
   const t = f / FPS, km = kmAt[f], c = cam[f];
   // camera
   const hd = c.dist * Math.cos(c.pitch);
