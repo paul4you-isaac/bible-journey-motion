@@ -98,7 +98,7 @@ body.integrated #credit { bottom: 6px; }
 .reading svg.tree .node, .reading svg.tree path, .reading svg.tree text.note { opacity: 0; }
 #endcard p { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: var(--verse-size, 36px); line-height: 1.6; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
 .band { position: absolute; left: 44px; right: 44px; bottom: 58px; z-index: 3; opacity: 0; pointer-events: none; padding: 22px 34px 20px; border-radius: 16px;
-  background: rgba(24,19,14,.82); color: #fbf6ea; text-align: center; }
+  background: rgba(24,19,14,.93); color: #fbf6ea; text-align: center; }
 .band p { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: 31px; line-height: 1.55; word-break: keep-all; text-wrap: balance; }
 .band sup { font-size: 19px; color: #e3b56a; margin-right: 4px; vertical-align: top; position: relative; top: -4px; }
 .band span { display: block; margin-top: 8px; font-size: 20px; letter-spacing: .1em; color: #e3b56a; }

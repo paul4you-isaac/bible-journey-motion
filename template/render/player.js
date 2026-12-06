@@ -46,11 +46,13 @@ function draw(f) {
   document.querySelectorAll('#ticks .tick.chap').forEach((el, i) => el.classList.toggle('now', i === info.chapter));
   $('#info b').textContent = `${ch ? ch.name + ' · ' : ''}해발 ${info.elev.toLocaleString('en-US')} m · ${Math.round(info.km).toLocaleString('en-US')} km`;
   $('#info span').textContent = info.caption;
-  const line = subsOn ? lineAt(lines, t) : null;
+  // on a wide window a verse on the picture (reading scene, verse band, closing verse) has the screen: the card and the
+  // subtitle, which would repeat it, step aside
+  const lit = (sel) => [...document.querySelectorAll(sel)].some((el) => Number(el.style.opacity) > 0.05);
+  const verse = !document.body.classList.contains('narrow') && lit('.reading, .band, #endcard');
+  const line = subsOn && !verse ? lineAt(lines, t) : null;
   $('#subs').hidden = !line; if (line) $('#subs').textContent = line.text;
-  // on a wide window the card lies over the map, so it steps aside for the closing verse
-  const ending = !document.body.classList.contains('narrow') && Number($('#endcard').style.opacity) > 0.05;
-  const card = ending ? null : cardAt(cards, info.km);
+  const card = verse ? null : cardAt(cards, info.km);
   if (card !== lastCard) {
     lastCard = card; const el = $('#card'); el.hidden = !card;
     if (card) { el.className = card.kind; el.querySelector('h3').textContent = card.title; el.querySelector('p').textContent = card.text; el.scrollTop = 0; }

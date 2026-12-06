@@ -400,11 +400,12 @@ function planTimeline() {
   });
   const climb = gauss(climbRaw, 45, (r) => r.a);
   const box = new THREE.Box3().setFromPoints(routeW), ctr = box.getCenter(new THREE.Vector3());
-  const over = { t: new THREE.Vector3(ctr.x + 40, 0, ctr.z + 120), h: 0.18, pitch: 0.92, dist: 2350 };
+  const NU = !!J.northUp;                            // journey.js: northUp: true keeps north at the top of the map the whole way (the camera does not turn with the road)
+  const over = NU ? { t: new THREE.Vector3(ctr.x, 0, ctr.z - 120), h: Math.PI, pitch: 0.92, dist: 2350 } : { t: new THREE.Vector3(ctr.x + 40, 0, ctr.z + 120), h: 0.18, pitch: 0.92, dist: 2350 };
   for (let f = 0; f < JF; f++) {
     const tt = f / FPS;
     const a = smooth(clamp(climb[f] * 1.25, 0, 1));
-    const follow = { t: new THREE.Vector3(tx[f], ty[f] * 0.6 + 6 * a, tz[f]), h: hs[f] + 0.85 * a, pitch: 0.70 - 0.40 * a, dist: J.followDist - (J.followPull ?? 0.2 * J.followDist) * a, a };
+    const follow = { t: new THREE.Vector3(tx[f], ty[f] * 0.6 + 6 * a, tz[f]), h: NU ? Math.PI : hs[f] + 0.85 * a, pitch: 0.70 - 0.40 * a, dist: J.followDist - (J.followPull ?? 0.2 * J.followDist) * a, a };
     let c;
     if (tt < T.introEnd) c = { ...over, dist: over.dist + (T.introEnd - tt) * 40 };
     else if (tt < T.flyEnd) c = mixCam(over, follow, smooth((tt - T.introEnd) / (T.flyEnd - T.introEnd)));

@@ -85,6 +85,7 @@ python3 scripts/build_route.py data
 | --- | --- | --- | --- |
 | `ex` | 3 | 20 | 고도 강조 배수 |
 | `headWin` | 9 | 60 | 카메라 방향을 정할 때 보는 앞뒤 km |
+| `northUp` | — | — | `true`면 카메라가 길을 따라 돌지 않고, 지도의 북쪽이 처음부터 끝까지 위에 있다 |
 | `followDist`, `followPull` | 340, 70 | 260, 52 | 카메라 거리와 오르막에서 다가가는 정도 |
 | `climbLook`, `climbGrade`, `climbAlt` | 3, 0.045, [150, 650] | 40, 0.0022, [50, 380] | 오르막 카메라: 앞을 보는 km, 최대가 되는 경사, 고도 범위 |
 | `gradeWin` | 0.7 | 6 | 경사를 잴 때 보는 km |
