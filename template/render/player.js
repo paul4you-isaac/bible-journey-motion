@@ -111,14 +111,13 @@ function showFail() {
   if (url && /^https?:$/.test(url.protocol)) { $('#failLink').href = url.href; $('#failLink').hidden = false; }
 }
 
+// Phones may not load any audio until the first tap, so the player never waits for it: the element is kept
+// whenever a file is named, and only a real error (missing or broken file) removes the sound.
 function loadAudio(src) {
-  return new Promise((resolve) => {
-    const a = new Audio(); a.preload = 'auto';
-    a.addEventListener('loadedmetadata', () => resolve(a), { once: true });
-    a.addEventListener('error', () => resolve(null), { once: true });
-    a.src = src; a.hidden = true; document.body.appendChild(a);
-    setTimeout(() => resolve(a.readyState >= 1 ? a : null), 8000);
-  });
+  const a = new Audio(); a.preload = 'auto';
+  a.addEventListener('error', () => { if (audio === a) audio = null; $('#btnSound').hidden = true; });
+  a.src = src; a.hidden = true; document.body.appendChild(a);
+  return a;
 }
 
 async function start() {
@@ -129,8 +128,7 @@ async function start() {
   const [cfg, sources] = await Promise.all([getJSON(UP + 'data/player.json'), getJSON(UP + 'data/sources.json')]);
   lines = Array.isArray(cfg?.lines) ? cfg.lines.filter((l) => l && typeof l.t === 'number' && typeof l.dur === 'number' && typeof l.text === 'string') : [];
   cards = resolveCards(sources, JN.places);
-  if (typeof cfg?.audio === 'string' && cfg.audio) audio = await loadAudio(UP + cfg.audio);
-  if (audio) { audio.addEventListener('error', () => { audio = null; $('#btnSound').hidden = true; }); $('#btnSound').hidden = false; }
+  if (typeof cfg?.audio === 'string' && cfg.audio) { audio = loadAudio(UP + cfg.audio); $('#btnSound').hidden = false; }
   $('#btnSubs').hidden = !lines.length; document.body.classList.toggle('nosubs', !lines.length);
   $('#btnFull').hidden = !document.fullscreenEnabled;
   buildTicks();

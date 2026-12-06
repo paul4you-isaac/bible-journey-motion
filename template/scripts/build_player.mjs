@@ -8,10 +8,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const stop = (msg) => { console.error(msg); process.exit(1); };
+let TMP = null;                        // the build is put together here and moved into place only when it is complete
+const stop = (msg) => { if (TMP) fs.rmSync(TMP, { recursive: true, force: true }); console.error(msg); process.exit(1); };
 const argv = process.argv.slice(2), oi = argv.indexOf('--out');
 const OUT = path.resolve(ROOT, oi >= 0 && argv[oi + 1] ? argv[oi + 1] : 'player');
-const src = (...p) => path.join(ROOT, ...p), dst = (...p) => path.join(OUT, ...p);
+const src = (...p) => path.join(ROOT, ...p), old = (...p) => path.join(OUT, ...p), dst = (...p) => path.join(TMP, ...p);
 const has = (...p) => fs.existsSync(src(...p));
 
 // ---- checks before anything is written
@@ -19,7 +20,7 @@ const version = has('VERSION') ? Number(fs.readFileSync(src('VERSION'), 'utf8'))
 if (version < 2) stop('this project is older than the player. Update it first:  sh <plugin>/bin/update_journey.sh ' + ROOT);
 if (OUT === ROOT || ROOT.startsWith(OUT + path.sep)) stop(`cannot build into the project folder itself: ${OUT}`);
 if (fs.existsSync(OUT) && fs.readdirSync(OUT).length) {
-  const mine = fs.existsSync(dst('index.html')) && fs.existsSync(dst('data', 'player.json'));
+  const mine = fs.existsSync(old('index.html')) && fs.existsSync(old('data', 'player.json'));
   if (!mine) stop(`refusing to replace ${OUT}: it is not empty and is not an earlier player build`);
 }
 for (const f of ['data/route.json', 'data/mosaic.json', 'data/dem.png', 'data/sat.jpg'])
@@ -27,7 +28,9 @@ for (const f of ['data/route.json', 'data/mosaic.json', 'data/dem.png', 'data/sa
 for (const f of ['render/player.html', 'render/player.js', 'render/player.css', 'render/player-core.js'])
   if (!has(f)) stop(`${f} is missing: this project is older than the player. Run the plugin's bin/update_journey.sh on it.`);
 
-fs.rmSync(OUT, { recursive: true, force: true });
+TMP = OUT + '.tmp';
+fs.rmSync(TMP, { recursive: true, force: true });
+process.on('uncaughtException', (e) => stop(`build failed: ${e.message}`));
 for (const d of ['data', 'vendor/three/build', 'vendor/three/examples/jsm/lines']) fs.mkdirSync(dst(d), { recursive: true });
 
 // ---- page and code, with paths that stay inside the folder
@@ -85,14 +88,20 @@ if (has('data/sources.json')) {
       const rel = path.relative(ROOT, p).split(path.sep).join('/');
       fs.mkdirSync(path.dirname(dst(rel)), { recursive: true }); fs.copyFileSync(p, dst(rel)); icons[name] = rel;
     }
-    const pub = { ...S, icons }; delete pub.maps;
-    fs.writeFileSync(dst('data/sources.json'), JSON.stringify(pub));
+    // only what the player shows is published: named fields of passages and notes, and the icons
+    const pick = (list, keys) => (Array.isArray(list) ? list : []).filter((x) => x && typeof x === 'object')
+      .map((x) => Object.fromEntries(keys.filter((k) => k in x).map((k) => [k, x[k]])));
+    fs.writeFileSync(dst('data/sources.json'), JSON.stringify({ passages: pick(S.passages, ['id', 'ref', 'text', 'at', 'endCard']),
+      notes: pick(S.notes, ['id', 'title', 'text', 'at']), icons }));
   }
 }
 
-const files = fs.readdirSync(OUT, { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
+const files = fs.readdirSync(TMP, { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
 const bytes = files.reduce((n, e) => n + fs.statSync(path.join(e.parentPath ?? e.path, e.name)).size, 0);
+fs.rmSync(OUT, { recursive: true, force: true });
+fs.renameSync(TMP, OUT); TMP = null;
 warn.forEach((w) => console.log('!', w));
 console.log(`player ready: ${OUT}  (${files.length} files, ${(bytes / 1e6).toFixed(1)} MB, ${lines.length} subtitle lines, audio ${audio ? 'yes' : 'no'})`);
-console.log('look at it:  node scripts/serve_player.mjs ' + path.relative(ROOT, OUT));
+const shown = OUT.startsWith(ROOT + path.sep) ? path.relative(ROOT, OUT) : OUT;
+console.log(`look at it:  node scripts/serve_player.mjs ${/\s/.test(shown) ? JSON.stringify(shown) : shown}`);
 console.log('공개 웹에 올리면 위성 사진 파일도 함께 올라갑니다. Esri World Imagery 이용 조건을 먼저 확인하세요.');

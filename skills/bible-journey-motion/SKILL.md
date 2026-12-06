@@ -204,7 +204,7 @@ node scripts/serve_player.mjs player  # 이 컴퓨터에서 열어 확인한다 
 - 구간은 낮과 밤이 없는 여정에서는 지명, 낮과 밤이 있는 여정에서는 날이다. "이전"과 "다음"이 그 사이를 움직인다.
 - 휴대폰에서는 통합 화면으로 시작하고, 화면 아래에 지금 구간과 해발, 거리를 큰 글자로 따로 보여 준다. 작은 위성 사진(`sat_light.jpg`)과 낮은 해상도로 그린다.
 - 3D를 그릴 수 없는 기기에는 안내 문구가 나온다. `journey.js`에 `videoUrl: 'https://youtu.be/…'`를 적어 두면 "영상으로 보기" 링크가 함께 나온다.
-- 플러그인 1.0으로 만든 프로젝트는 먼저 `sh <플러그인>/bin/update_journey.sh <프로젝트 폴더>`로 올린다. `render/`와 `scripts/`가 새 템플릿으로 바뀌고 `journey.js`는 그대로 남는다. 이전 파일은 `render.bak/`, `scripts.bak/`에 남는다.
+- 플러그인 1.0으로 만든 프로젝트는 먼저 `sh <플러그인>/bin/update_journey.sh <프로젝트 폴더>`로 올린다. `render/`와 `scripts/`가 새 템플릿으로 바뀌고 `journey.js`는 그대로 남는다. 이전 파일은 `render.bak-<시각>/`, `scripts.bak-<시각>/`에 남고, 지워지지 않는다.
 
 ### 본문, 설명 글, 아이콘 (`data/sources.json`)
 

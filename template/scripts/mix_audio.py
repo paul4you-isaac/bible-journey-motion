@@ -14,7 +14,7 @@ if not os.path.exists('audio/music/music.mp3'):      # narration only
     fc = (''.join(f"[{i}:a]adelay={int(t * 1000)}:all=1,aformat=sample_rates=48000:channel_layouts=stereo[n{i}];" for i, (t, _) in enumerate(LINES))
           + ''.join(f"[n{i}]" for i in range(len(LINES)))
           + f"amix=inputs={len(LINES)}:normalize=0,apad=whole_dur={DUR},atrim=0:{DUR},loudnorm=I=-15:TP=-1.5:LRA=11[out]")
-    subprocess.run(['ffmpeg', '-y', '-v', 'error'] + ins + ['-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-c:a', 'aac', '-b:a', '192k', 'audio/mix.m4a'], check=True)
+    subprocess.run(['ffmpeg', '-y', '-v', 'error'] + ins + ['-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', 'audio/mix.m4a'], check=True)
     print('mixed', len(LINES), 'lines,', DUR, 's, 음악 없음 (audio/music/music.mp3 not found: narration only)')
     sys.exit(0)
 r = 0.9
@@ -33,6 +33,6 @@ if amb:
            f"[nar1][duck][amb]amix=inputs=3:normalize=0,atrim=0:{DUR},loudnorm=I=-15:TP=-1.5:LRA=11[out]")
 else:
     fc += f"[nar1][duck]amix=inputs=2:normalize=0,atrim=0:{DUR},loudnorm=I=-15:TP=-1.5:LRA=11[out]"
-cmd = ['ffmpeg', '-y', '-v', 'error'] + ins + ['-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-c:a', 'aac', '-b:a', '192k', 'audio/mix.m4a']
+cmd = ['ffmpeg', '-y', '-v', 'error'] + ins + ['-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', 'audio/mix.m4a']
 subprocess.run(cmd, check=True)
 print('mixed', len(LINES), 'lines,', DUR, 's, nights', [(round(a, 1), round(b, 1)) for a, b in nights], ', ambience', amb)

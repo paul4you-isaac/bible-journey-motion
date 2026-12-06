@@ -49,9 +49,10 @@ body.integrated #subs { left: 50%; bottom: 27.5%; max-width: 80%; }
 #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: #8e2f20; border: 2px solid #fbf6ea; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 #seek::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #8e2f20; border: 2px solid #fbf6ea; }
 #ticks { position: absolute; left: 8px; right: 8px; top: 0; height: 44px; pointer-events: none; }
-#bar #ticks .tick { position: absolute; top: 0; min-width: 0; width: 14px; height: 44px; padding: 0; transform: translateX(-50%); pointer-events: auto; border-radius: 4px; }
-#ticks .tick::after { content: ""; display: block; width: 3px; height: 9px; margin-top: -24px; border-radius: 2px; background: #6b5f4d; }
-#ticks .tick.place::after { width: 6px; height: 6px; margin-top: 26px; border-radius: 50%; background: #8e2f20; }
+#bar #ticks .tick { position: absolute; top: 0; min-width: 0; width: 14px; height: 15px; padding: 0; display: block; transform: translateX(-50%); pointer-events: auto; border-radius: 4px; }
+#ticks .tick::after { content: ""; display: block; width: 3px; height: 9px; margin: 4px auto 0; border-radius: 2px; background: #6b5f4d; }
+#bar #ticks .tick.place { top: 29px; }
+#ticks .tick.place::after { width: 6px; height: 6px; margin-top: 3px; border-radius: 50%; background: #8e2f20; }
 #ticks .tick.now::after { background: #8e2f20; height: 12px; }
 #time { flex: none; min-width: 92px; text-align: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: #6b5f4d; }
 

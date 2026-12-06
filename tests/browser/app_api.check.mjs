@@ -59,9 +59,11 @@ async function sources() {
       assert.equal(await page.evaluate(() => document.querySelector('#endcard span').textContent), '시 1:1');
       assert.equal(await page.evaluate(() => window.JOURNEY.places[1].icon), 'media/x.png');
     } finally { await close(); }
-    fs.writeFileSync(srcFile, '{');                      // broken file: the renderer must still start
-    ({ page, close } = await openPage('split'));
-    try { assert.equal(await page.evaluate(() => window.ready), true); } finally { await close(); }
+    for (const bad of ['{', JSON.stringify({ passages: 'x', notes: 3, icons: 'y' }), JSON.stringify({ passages: { endCard: true }, icons: [1] }), '[1]', 'null']) {
+      fs.writeFileSync(srcFile, bad);                    // broken or odd file: the renderer must still start
+      ({ page, close } = await openPage('split'));
+      try { assert.equal(await page.evaluate(() => window.ready), true, bad); } finally { await close(); }
+    }
   } finally { fs.rmSync(srcFile, { force: true }); }
 }
 

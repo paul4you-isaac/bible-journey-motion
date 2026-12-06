@@ -35,8 +35,9 @@ audio/music/*.plan.json
 stills/
 output/
 player/
-render.bak/
-scripts.bak/
+player.tmp/
+render.bak*/
+scripts.bak*/
 logs/
 GI
 cd "$DST"

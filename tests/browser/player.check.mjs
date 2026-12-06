@@ -66,6 +66,11 @@ async function desktop() {
     // end of the journey: playback stops on the last frame, play starts over
     await T.seek(5395); await page.evaluate(() => window.player.play()); await T.wait(600);
     assert.equal(await T.frame(), 5399); assert.equal(await T.playing(), false);
+    // the slider can be grabbed where the thumb is, also when a chapter mark sits right above it
+    await T.seek(J.chapters[1].frame);
+    const hit = await page.evaluate((fr) => { const s = document.querySelector('#seek'), r = s.getBoundingClientRect(), t = document.querySelector('#ticks').getBoundingClientRect();
+      const e = document.elementFromPoint(t.left + t.width * fr, r.top + r.height / 2); return e && e.id; }, J.chapters[1].frame / 5399);
+    assert.equal(hit, 'seek');
     const cn = await page.evaluate(() => [document.querySelectorAll('#ticks .tick.chap').length, document.querySelectorAll('#ticks .tick.place').length]);
     assert.deepEqual(cn, name === 'ur' ? [5, 0] : [10, 7]);
   } finally { await close(); }
@@ -84,7 +89,7 @@ async function phone() {
     assert.ok(card.b <= bar.t + 0.5, `card (bottom ${card.b}) must not go under the bar (top ${bar.t})`);
     assert.ok(card.h <= 812 * 0.3 + 1, `card height ${card.h}`);
     assert.ok(bar.b <= 812.5);
-    const hs = await page.evaluate(() => [...document.querySelectorAll('#bar button')].filter((b) => b.offsetParent !== null).map((b) => b.getBoundingClientRect().height));
+    const hs = await page.evaluate(() => [...document.querySelectorAll('#bar button:not(.tick)')].filter((b) => b.offsetParent !== null).map((b) => b.getBoundingClientRect().height));
     assert.ok(hs.length >= 6 && hs.every((h) => h >= 44), `button heights ${hs}`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth) <= 375);
     assert.ok((await T.text('#info')).includes('km'));
@@ -106,6 +111,11 @@ async function sound() {
     await T.seek(3000); await page.waitForFunction(() => document.querySelector('audio').currentTime > 100.3, null, { timeout: 8000 });
     d = await page.evaluate(() => [window.player.frame, document.querySelector('audio').currentTime]);
     assert.ok(d[1] > 100 && Math.abs(d[0] - d[1] * 30) <= 2, `after seek: frame ${d[0]} vs audio ${d[1]}`);
+    // 2x with sound, then a jump: picture and sound stay together
+    await T.click('#btnSpeed'); await T.click('#btnSpeed'); assert.equal(await T.rate(), 2);
+    await T.setRange('#seek', 1200); await page.waitForFunction(() => document.querySelector('audio').currentTime > 40.6, null, { timeout: 8000 });
+    d = await page.evaluate(() => [window.player.frame, document.querySelector('audio').currentTime, document.querySelector('audio').playbackRate]);
+    assert.equal(d[2], 2); assert.ok(d[1] < 45 && Math.abs(d[0] - d[1] * 30) <= 3, `2x after seek: frame ${d[0]} vs audio ${d[1]}`);
     await T.click('#btnSound'); assert.equal(await page.evaluate(() => document.querySelector('audio').muted), true);
   } finally { await close(); }
 }

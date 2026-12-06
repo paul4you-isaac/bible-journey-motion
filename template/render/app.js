@@ -65,10 +65,10 @@ function fillText() {           // page text comes from journey.js
   if (J.verseSize) document.documentElement.style.setProperty('--verse-size', J.verseSize + 'px');
   const v = $('#endcard p'); v.textContent = '';
   let verse = J.verse || [];
-  const end = (SRC?.passages || []).find((x) => x && x.endCard && typeof x.text === 'string' && x.text.trim());
+  const end = (Array.isArray(SRC?.passages) ? SRC.passages : []).find((x) => x && x.endCard && typeof x.text === 'string' && x.text.trim());
   if (end) {                     // a passage marked as the end card replaces journey.js verse
     verse = end.text.trim().split('\n').map((x) => x.trim()).filter(Boolean);
-    $('#endcard span').textContent = end.ref || '';
+    $('#endcard span').textContent = typeof end.ref === 'string' ? end.ref : '';
     const longest = Math.max(...verse.map((x) => x.length));
     document.documentElement.style.setProperty('--verse-size', Math.max(22, Math.min(40, Math.floor(1500 / longest))) + 'px');
   }
@@ -80,7 +80,7 @@ function fillText() {           // page text comes from journey.js
 
 async function init() {
   SRC = await loadJSON(UP + 'data/sources.json').catch(() => null);   // optional; a missing or broken file means no sources
-  if (!SRC || typeof SRC !== 'object') SRC = null;
+  if (!SRC || typeof SRC !== 'object' || Array.isArray(SRC)) SRC = null;
   fillText();
   const light = pickQuality() === 'light';
   [R, M] = await Promise.all([loadJSON(UP + 'data/route.json'), loadJSON(UP + 'data/mosaic.json')]);
@@ -199,7 +199,7 @@ async function init() {
 
 // ---------------- player API ----------------
 let CHAPTERS = [];
-const iconOf = (name) => { const v = SRC?.icons?.[name]; return typeof v === 'string' && v ? v : null; };
+const iconOf = (name) => { const v = SRC?.icons && !Array.isArray(SRC.icons) ? SRC.icons[name] : null; return typeof v === 'string' && v ? v : null; };
 const captionIdx = (km) => { let ci = 0; for (let i = 0; i < CAPTIONS.length; i++) if (km >= CAPTIONS[i][0]) ci = i; return ci; };
 function frameInfo(f) {
   f = clamp(Math.round(f), 0, TOTAL_FRAMES - 1);
