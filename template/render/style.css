@@ -97,6 +97,7 @@ body.integrated #credit { bottom: 6px; }
 #reading svg.tree path.spouse { stroke: #e3b56a; stroke-dasharray: 3 9; stroke-linecap: round; stroke-width: 5; }
 #reading svg.tree .node, #reading svg.tree path, #reading svg.tree text.note { opacity: 0; }
 #endcard p { font-family: "Nanum Myeongjo", serif; font-weight: 700; font-size: var(--verse-size, 36px); line-height: 1.6; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+#endcard:has(p.read) { background: rgba(24,19,14,.88); }
 #endcard p.read { max-width: 1480px; word-break: keep-all; text-wrap: balance; }
 #endcard p.read i { display: block; font-style: normal; margin-bottom: .55em; }
 #endcard p.read sup { font-size: .5em; opacity: .8; margin-right: .2em; }
