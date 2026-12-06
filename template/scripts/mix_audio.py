@@ -1,13 +1,22 @@
 # usage: python3 scripts/mix_audio.py
+# Without audio/music/music.mp3 the mix is the narration alone.
 # Mixes audio/music/music.mp3 and the narration lines (audio/narration/lines.json + nNN.mp3) into audio/mix.m4a (180 s, -15 LUFS).
 # Music ducks under the voice. If data/timeline.json has night blocks (journey.js nights), the music dips 7 dB at night,
 # and audio/sfx/night.mp3 (crickets, wind; optional) fades in.
-import json, os, subprocess
+import json, os, subprocess, sys
 TL = json.load(open('data/timeline.json')); LINES = json.load(open('audio/narration/lines.json'))
 DUR = round(TL[-1]['t1'])
 walks = [x for x in TL if x['kind'] == 'walk']
 has_night = any(x['kind'] == 'night' for x in TL)
 nights = ([(w['t1'], walks[i + 1]['t0']) for i, w in enumerate(walks[:-1])] + [(walks[-1]['t1'], DUR + 1.0)]) if has_night else []
+if not os.path.exists('audio/music/music.mp3'):      # narration only
+    ins = sum([['-i', f'audio/narration/n{i:02d}.mp3'] for i in range(len(LINES))], [])
+    fc = (''.join(f"[{i}:a]adelay={int(t * 1000)}:all=1,aformat=sample_rates=48000:channel_layouts=stereo[n{i}];" for i, (t, _) in enumerate(LINES))
+          + ''.join(f"[n{i}]" for i in range(len(LINES)))
+          + f"amix=inputs={len(LINES)}:normalize=0,apad=whole_dur={DUR},atrim=0:{DUR},loudnorm=I=-15:TP=-1.5:LRA=11[out]")
+    subprocess.run(['ffmpeg', '-y', '-v', 'error'] + ins + ['-filter_complex', fc, '-map', '[out]', '-ar', '48000', '-c:a', 'aac', '-b:a', '192k', 'audio/mix.m4a'], check=True)
+    print('mixed', len(LINES), 'lines,', DUR, 's, 음악 없음 (audio/music/music.mp3 not found: narration only)')
+    sys.exit(0)
 r = 0.9
 d = '+'.join(f"clip((t-{a:.2f})/{r},0,1)*clip(({b:.2f}-t)/{r},0,1)" for a, b in nights) or '0'   # 0 day .. 1 night
 amb = has_night and os.path.exists('audio/sfx/night.mp3')

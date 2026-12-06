@@ -38,15 +38,16 @@ export function serve(root = ROOT, dirs = DIRS, port = 0) {
 }
 
 // path: the page to open (the renderer, or render/player.html). viewport: window size (the renderer needs 1920x1080).
-export async function openPage(mode = 'split', { path: pagePath = '/render/index.html', viewport = { width: 1920, height: 1080 } } = {}) {
-  const server = await serve();
+// root, dirs: what to serve (default: this project). query: extra URL parameters, such as 'quality=light'.
+export async function openPage(mode = 'split', { path: pagePath = '/render/index.html', viewport = { width: 1920, height: 1080 }, root = ROOT, dirs = DIRS, query = '' } = {}) {
+  const server = await serve(root, dirs);
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined,
     args: [...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
   const close = async () => { await browser.close(); server.close(); };
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   // sources.json, player.json and sat_light.jpg are optional files: their 404 is not an error
   page.on('console', (m) => { if (m.type() === 'error' && !/\/data\/(sources\.json|player\.json|sat_light\.jpg)/.test(m.location().url || '')) console.error('[page]', m.text()); });
-  await page.goto(`http://127.0.0.1:${server.address().port}${pagePath}?mode=${mode}`);
+  await page.goto(`http://127.0.0.1:${server.address().port}${pagePath}?mode=${mode}${query ? '&' + query : ''}`);
   await page.waitForFunction(() => window.ready || window.initError, null, { timeout: 180000 });
   const err = await page.evaluate(() => window.initError);
   if (err) { await close(); throw new Error(`renderer failed to start: ${err}`); }
