@@ -18,7 +18,11 @@ let lines = [], cards = [], subsOn = true, hinted = false, lastCard = null;
 
 function fit() {                       // scale the fixed 1920x1080 stage into the space above the bar
   document.body.classList.toggle('narrow', innerWidth < 700);
-  const w = Math.max(160, Math.min(innerWidth, (innerHeight - $('#bar').offsetHeight) * 16 / 9));
+  document.body.classList.toggle('badge', !!document.querySelector('script[data-nf-variant="public"]'));   // a host badge sits in the bottom right corner (Netlify free plan): the bar moves up to clear it
+  // with a mouse the bar hides while playing (it comes back when the pointer is at the bottom), so the picture gets the whole window
+  const auto = innerWidth >= 700 && matchMedia('(hover: hover) and (pointer: fine)').matches;
+  document.body.classList.toggle('autohide', auto);
+  const w = Math.max(160, Math.min(innerWidth, (innerHeight - (auto && playing ? 0 : $('#bar').offsetHeight)) * 16 / 9));
   wrap.style.width = w + 'px'; wrap.style.height = (w * 9 / 16) + 'px';
   stage.style.transform = `scale(${w / 1920})`;
 }
@@ -54,7 +58,7 @@ function draw(f) {
 }
 
 function setPlaying(v) {
-  playing = v;
+  playing = v; document.body.classList.toggle('playing', v); fit();
   $('#btnPlay .ip').setAttribute('d', v ? PAUSE : PLAY);
   $('#btnPlay').setAttribute('aria-label', v ? '멈춤' : '재생');
 }
@@ -121,6 +125,9 @@ function loadAudio(src) {
 }
 
 async function start() {
+  const nearBar = (y) => document.body.classList.toggle('barshow', y >= innerHeight - Math.max($('#bar').offsetHeight, 80) - 12);
+  addEventListener('mousemove', (e) => nearBar(e.clientY));
+  document.documentElement.addEventListener('mouseleave', () => document.body.classList.remove('barshow'));
   fit(); addEventListener('resize', () => { fit(); if (JN) window.setMode(document.body.classList.contains('integrated') ? 'integrated' : 'split'); });
   await new Promise((res) => { const t = setInterval(() => { if (window.ready || window.initError) { clearInterval(t); res(); } }, 50); });
   if (window.initError) return showFail();

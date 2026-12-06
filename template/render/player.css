@@ -74,4 +74,7 @@ body.narrow #bar .grp.right { margin-left: auto; }
 body.narrow #btnFirst { display: none; }
 body.narrow #ticks .tick { pointer-events: none; }
 body.narrow #ticks .tick.place { display: none; }
+body.badge #bar, body.narrow.badge #bar { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }   /* room for the host's badge under the buttons */
+body.autohide.playing #bar { position: fixed; left: 0; right: 0; bottom: 0; transform: translateY(100%); transition: transform .22s ease; }
+body.autohide.playing.barshow #bar, body.autohide.playing #bar:has(:focus-visible) { transform: none; }
 body.failed #bigPlay { display: none; }

@@ -38,6 +38,13 @@ async function desktop() {
     await T.click('#bigPlay'); await T.wait(1000);
     assert.ok(await T.playing()); assert.equal(await T.visible('#bigPlay'), false);
     let f = await T.frame(); assert.ok(f >= 15 && f <= 45, `about one second of clock playback, got frame ${f}`);
+    // with a mouse the bar hides while playing, shows when the pointer is at the bottom, hides again when it leaves
+    const barTop = () => page.evaluate(() => Math.round(document.querySelector('#bar').getBoundingClientRect().top));
+    await page.mouse.move(640, 300); await T.wait(400); assert.ok(await barTop() >= 800, 'bar hidden while playing');
+    assert.equal(await page.evaluate(() => Math.round(document.querySelector('#stageWrap').getBoundingClientRect().height)), 720, 'the picture takes the whole window');
+    await page.mouse.move(640, 790); await T.wait(400); assert.ok(await barTop() < 800, 'bar back with the pointer at the bottom');
+    await page.mouse.move(640, 300); await T.wait(400); assert.ok(await barTop() >= 800, 'bar gone again');
+    await page.mouse.move(640, 790); await T.wait(400);
     await T.click('#btnPlay'); const f0 = await T.frame(); await T.wait(300); assert.equal(await T.frame(), f0);
     await T.click('#btnNext'); assert.equal(await T.frame(), J.chapters[1].frame);
     await T.click('#btnNext'); assert.equal(await T.frame(), J.chapters[2].frame);
@@ -106,6 +113,7 @@ async function sound() {
   try {
     assert.ok(await T.visible('#btnSound'));
     await T.click('#bigPlay'); await T.wait(2000);
+    await page.mouse.move(640, 790); await T.wait(400);
     let d = await page.evaluate(() => [window.player.frame, document.querySelector('audio').currentTime, document.querySelector('audio').paused]);
     assert.equal(d[2], false, 'audio is playing'); assert.ok(Math.abs(d[0] - d[1] * 30) <= 2, `frame ${d[0]} vs audio ${d[1]}`);
     await T.seek(3000); await page.waitForFunction(() => document.querySelector('audio').currentTime > 100.3, null, { timeout: 8000 });
