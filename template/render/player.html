@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>성경 여정 — 고도와 지도</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="player.css">
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js"}}</script>
+<script>window.PLAYER = true;</script>
+</head>
+<body class="player">
+<div id="view">
+  <div id="stageWrap">
+<div id="stage">
+  <section id="left">
+    <div id="veil"></div>
+    <div class="kicker"><span>성경 지형 단면</span><span>지형으로 읽는 여정</span></div>
+    <h1 data-t="title"></h1>
+    <p class="sub" data-t="subtitle"></p>
+    <div id="readout">
+      <div id="dayText"></div>
+      <div id="caption"></div>
+      <div class="nums">
+        <div><small>해발</small><b id="elev">350</b><i>m</i></div>
+        <div><small>누적 거리</small><b id="dist">0.0</b><i>km</i></div>
+      </div>
+    </div>
+    <canvas id="chart" width="1360" height="760"></canvas>
+    <ol id="stops"></ol>
+    <p class="src" data-t="source"></p>
+  </section>
+  <section id="right">
+    <div id="stars"><div class="dots"></div><div class="moon"></div></div>
+    <canvas id="gl"></canvas>
+    <div id="nightTint"></div>
+    <div id="labels"></div>
+    <div id="dayBadge"><i class="ico"></i><div><b class="d"></b><span class="tod"></span></div></div>
+    <div id="compass"><div class="needle">N</div></div>
+    <div id="mapTitle"><b data-t="title"></b><span data-t="subtitle"></span></div>
+    <div id="strip"><canvas id="stripChart" width="3680" height="480"></canvas></div>
+    <div id="credit" data-t="credit"></div>
+  </section>
+  <div id="endcard"><p></p><span data-t="verseRef"></span></div>
+</div>
+    <button id="bigPlay" type="button" aria-label="재생" disabled><span class="ring"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg></span><span class="msg">불러오는 중…</span></button>
+    <div id="fail" hidden><p>이 기기에서는 3D 지도를 열 수 없습니다.</p><a id="failLink" hidden target="_blank" rel="noopener">영상으로 보기</a></div>
+    <div id="hint" hidden>가로로 돌리면 크게 보입니다</div>
+  </div>
+  <div id="subs" hidden></div>
+  <div id="info"><b></b><span></span></div>
+  <aside id="card" hidden><h3></h3><p></p></aside>
+</div>
+<div id="bar" role="group" aria-label="재생 조작">
+  <div class="grp left">
+    <button id="btnFirst" type="button" aria-label="처음으로" title="처음으로"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6 5h2v14H6zM20 5v14l-10-7z"/></svg></button>
+    <button id="btnPrev" type="button" aria-label="이전 구간" title="이전 구간 (←)"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 5v14L2 12zM22 5v14l-10-7z"/></svg></button>
+    <button id="btnPlay" type="button" aria-label="재생" title="재생/멈춤 (스페이스)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path class="ip" fill="currentColor" d="M8 5v14l11-7z"/></svg></button>
+    <button id="btnNext" type="button" aria-label="다음 구간" title="다음 구간 (→)"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 5v14l10-7zM2 5v14l10-7z"/></svg></button>
+  </div>
+  <div id="seekBox">
+    <input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="재생 위치">
+    <div id="ticks"></div>
+  </div>
+  <div id="time">0:00 / 0:00</div>
+  <div class="grp right">
+    <button id="btnSpeed" type="button" aria-label="재생 속도" title="재생 속도">1×</button>
+    <button id="btnSound" type="button" aria-label="소리 끄기" title="소리" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9zM16 8.5a4.5 4.5 0 0 1 0 7v-7z"/></svg></button>
+    <button id="btnSubs" type="button" aria-label="자막" title="자막" aria-pressed="true" hidden>자막</button>
+    <button id="btnMode" type="button" aria-label="화면 전환" title="분할 화면 / 통합 화면">분할</button>
+    <button id="btnFull" type="button" aria-label="전체 화면" title="전체 화면 (F)"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M5 5h6v2H7v4H5zM13 5h6v6h-2V7h-4zM5 13h2v4h4v2H5zM17 13h2v6h-6v-2h4z"/></svg></button>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+<script type="module" src="player.js"></script>
+</body>
+</html>
