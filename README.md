@@ -26,6 +26,17 @@
 - 지점마다 성경 본문이나 설명 글을 카드로 띄우고, 지명에 아이콘을 넣을 수 있습니다(`data/sources.json`).
 - 휴대폰에서도 열립니다. 정적 파일 폴더 하나(`player/`)로 내보냅니다.
 
+플레이어를 만드는 **제작 화면**도 들어 있습니다(1.2부터). 이 컴퓨터에서만 열리는 웹 화면입니다.
+
+- 소스 추가: 지도 이미지, 성경 본문, 관련 텍스트, 지명 아이콘.
+- 대본 수정: 줄마다 문장과 시작 시각을 고치고, 그 줄만 음성을 다시 만들고, 받아쓰기로 확인합니다.
+- 성우 선택: 한국어 보이스와 내 보이스를 찾아 미리 듣고, 후보 샘플을 비교합니다.
+- 내보내기: 음악, 믹스, 플레이어, 영상. 오른쪽 미리보기에서 바로 확인합니다.
+
+```bash
+node studio/server.mjs ~/journeys/ur-haran
+```
+
 예시 설정이 두 개 들어 있습니다.
 
 | 예시 | 거리 | 일정 | 특징 |
@@ -82,6 +93,7 @@ node scripts/serve_player.mjs player
 ```
 bin/new_journey.sh        템플릿과 예시로 새 프로젝트 만들기
 bin/update_journey.sh     기존 프로젝트를 새 템플릿으로 올리기 (journey.js는 유지)
+studio/                   제작 화면 (로컬 서버와 웹 화면)
 template/render/          렌더러와 플레이어 (three.js). 여정별 설정은 render/journey.js 하나
 template/scripts/         타일 받기, 경로 만들기, 타임라인, 캡처, 믹스, 플레이어 내보내기, ElevenLabs 도우미
 examples/<여정>/          journey.js, waypoints.json, area.json, snap.json, 나레이션, 음악 설정

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>여정 제작 화면</title>
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<header>
+  <h1>여정 제작 화면 <span id="projName"></span></h1>
+  <nav id="tabs" role="tablist">
+    <button role="tab" data-tab="sources" aria-selected="true">소스</button>
+    <button role="tab" data-tab="script" aria-selected="false">대본</button>
+    <button role="tab" data-tab="voice" aria-selected="false">성우</button>
+    <button role="tab" data-tab="export" aria-selected="false">내보내기</button>
+  </nav>
+</header>
+<main>
+  <section id="left">
+    <div id="keyNote" class="note warn" hidden>ElevenLabs 키가 없습니다. 소스와 대본 편집은 되고, 음성·음악 만들기는 키를 넣고 제작 화면을 다시 연 뒤에 됩니다.</div>
+
+    <div class="panel" id="tab-sources">
+      <h2>지도 이미지</h2>
+      <p class="hint">경로를 만들 때 참고하는 그림입니다. 플레이어에는 들어가지 않습니다.</p>
+      <div id="maps" class="list"></div>
+      <label class="filebtn">지도 이미지 올리기<input type="file" id="mapFile" accept="image/png,image/jpeg,image/webp,image/svg+xml"></label>
+
+      <h2>성경 본문</h2>
+      <p class="hint">여정이 그 지점에 이르면 플레이어에 카드로 나옵니다. "끝 화면에 사용"을 표시한 본문 하나는 끝 화면의 구절이 됩니다. 본문은 쓰시는 번역본에서 붙여 넣어 주세요.</p>
+      <div id="passages" class="list"></div>
+      <button type="button" id="addPassage">본문 추가</button>
+
+      <h2>관련 텍스트</h2>
+      <div id="notes" class="list"></div>
+      <button type="button" id="addNote">텍스트 추가</button>
+
+      <h2>아이콘</h2>
+      <p class="hint">지명 옆 숫자 원 자리에 그림을 넣습니다. 영상에도 적용됩니다.</p>
+      <div id="icons" class="list"></div>
+
+      <div class="savebar"><button type="button" class="primary" id="saveSources">소스 저장</button><span id="sourcesMsg" class="msg" role="status"></span></div>
+    </div>
+
+    <div class="panel" id="tab-script" hidden>
+      <h2>나레이션 대본</h2>
+      <p class="hint">시작 시각은 영상의 초입니다. 여유는 이 줄이 끝난 뒤 다음 줄까지 남는 시간이고, 0.5초보다 짧으면 겹칩니다. 문장을 고치면 먼저 저장한 뒤 "다시 만들기"를 누르세요.</p>
+      <div id="lines" class="list"></div>
+      <button type="button" id="addLine">줄 추가</button>
+      <div class="savebar"><button type="button" class="primary" id="saveLines">대본 저장</button><span id="linesMsg" class="msg" role="status"></span></div>
+    </div>
+
+    <div class="panel" id="tab-voice" hidden>
+      <h2>지금 성우와 설정</h2>
+      <div class="grid2">
+        <label>보이스 ID<input id="vId" type="text" spellcheck="false" placeholder="아래에서 고르거나 붙여 넣기"></label>
+        <label>이름(메모)<input id="vName" type="text"></label>
+        <label>안정감 stability <output id="oStab"></output><input id="vStab" type="range" min="0" max="1" step="0.05"></label>
+        <label>닮음 similarity <output id="oSim"></output><input id="vSim" type="range" min="0" max="1" step="0.05"></label>
+        <label>표현 style <output id="oStyle"></output><input id="vStyle" type="range" min="0" max="1" step="0.05"></label>
+        <label>속도 speed <output id="oSpeed"></output><input id="vSpeed" type="range" min="0.7" max="1.2" step="0.01"></label>
+      </div>
+      <div class="savebar"><button type="button" class="primary" id="saveVoice">성우 저장</button>
+        <button type="button" id="voiceAll">전체 줄 다시 만들기</button><span id="voiceMsg" class="msg" role="status"></span></div>
+
+      <h2>성우 찾기</h2>
+      <div class="row"><input id="vq" type="search" placeholder="검색어 (비워 두면 전체)"><label class="chk"><input type="checkbox" id="vMine"> 내 보이스</label><button type="button" id="vSearch">찾기</button></div>
+      <div id="voices" class="list"></div>
+      <div class="row"><button type="button" id="vSample">고른 후보로 샘플 만들기</button><span class="hint">대본 첫 문장을 후보마다 읽습니다 (5명까지).</span></div>
+      <div id="samples" class="list"></div>
+    </div>
+
+    <div class="panel" id="tab-export" hidden>
+      <h2>배경음악</h2>
+      <p id="musicState" class="hint"></p>
+      <label class="filebtn">mp3 올리기<input type="file" id="musicFile" accept="audio/mpeg,.mp3"></label>
+      <details><summary>음악 설정으로 새로 만들기 (유료)</summary>
+        <textarea id="spec" rows="12" spellcheck="false"></textarea>
+        <div class="row"><button type="button" id="saveSpec">설정 저장</button><button type="button" id="genMusic">음악 만들기</button></div>
+      </details>
+      <h2>믹스</h2>
+      <p id="mixState" class="hint"></p>
+      <button type="button" id="doMix">믹스 만들기</button>
+      <h2>플레이어</h2>
+      <p id="playerState" class="hint"></p>
+      <button type="button" class="primary" id="doBuild">플레이어 만들기</button>
+      <p class="hint">공개 웹에 올리면 위성 사진 파일도 함께 올라갑니다. 올리기 전에 Esri World Imagery 이용 조건을 확인하세요.</p>
+      <h2>영상 (선택)</h2>
+      <p id="videoState" class="hint"></p>
+      <button type="button" id="doVideo">영상 만들기</button>
+    </div>
+
+    <div id="job" hidden><b id="jobLabel"></b><progress id="jobBar" max="1"></progress><pre id="jobLog"></pre></div>
+  </section>
+  <section id="right">
+    <div class="row previewbar"><b>미리보기</b><button type="button" id="reload">새로 고침</button><span class="hint">저장하면 미리보기에 반영됩니다.</span></div>
+    <iframe id="preview" title="플레이어 미리보기" src="/p/render/player.html"></iframe>
+  </section>
+</main>
+<audio id="listen" hidden></audio>
+<script type="module" src="studio.js"></script>
+</body>
+</html>

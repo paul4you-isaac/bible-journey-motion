@@ -4,7 +4,8 @@
 The key comes from the ELEVENLABS_API_KEY environment variable (or a .env line in the project folder).
 It is passed to curl on standard input, so it never appears in argv, files or logs.
 
-  voice.py voices [--q 검색어]                          Korean voices in the public library (with preview links)
+  voice.py voices [--q 검색어] [--mine] [--json]         Korean voices in the public library (with preview links);
+                                                        --mine lists the voices of this account (cloned ones too)
   voice.py sample "text" ID ID ID [--outdir audio/voices]   the same line read by each candidate voice, to compare
   voice.py tts "text" out.mp3 --voice ID [--stability .5 --similarity .8 --style .2 --speed 1.0 --seed N]
   voice.py lines audio/narration/lines.json --voice ID [same options]   one mp3 per line: n00.mp3, n01.mp3, ...
@@ -104,7 +105,7 @@ def main():
         q.add_argument("--voice", required=True); q.add_argument("--stability", type=float, default=0.5)
         q.add_argument("--similarity", type=float, default=0.8); q.add_argument("--style", type=float, default=0.2)
         q.add_argument("--speed", type=float, default=1.0); q.add_argument("--seed", type=int)
-    q = sub.add_parser("voices"); q.add_argument("--q", default="")
+    q = sub.add_parser("voices"); q.add_argument("--q", default=""); q.add_argument("--mine", action="store_true"); q.add_argument("--json", action="store_true")
     q = sub.add_parser("tts"); q.add_argument("text"); q.add_argument("out"); voice_opts(q)
     q = sub.add_parser("lines"); q.add_argument("lines"); voice_opts(q)
     q = sub.add_parser("sample"); q.add_argument("text"); q.add_argument("ids", nargs="+"); q.add_argument("--outdir", default="audio/voices")
@@ -114,9 +115,19 @@ def main():
     q = sub.add_parser("music"); q.add_argument("spec"); q.add_argument("out")
     a = p.parse_args()
     if a.cmd == "voices":
-        r = json.loads(request("GET", f"/v1/shared-voices?page_size=50&language=ko" + (f"&search={a.q}" if a.q else "")))
-        for v in r.get("voices", []):
-            print(v["voice_id"], v.get("name"), v.get("gender"), v.get("age"), (v.get("description") or "")[:60], v.get("preview_url") or "")
+        from urllib.parse import quote
+        if a.mine:      # this account's own voices; the search is done here because the list is short
+            r = json.loads(request("GET", "/v1/voices"))
+            vs = [v for v in r.get("voices", []) if a.q.lower() in (v.get("name") or "").lower()]
+        else:
+            r = json.loads(request("GET", "/v1/shared-voices?page_size=50&language=ko" + (f"&search={quote(a.q)}" if a.q else "")))
+            vs = r.get("voices", [])
+        rows = [{"id": v["voice_id"], "name": v.get("name") or "", "gender": v.get("gender") or (v.get("labels") or {}).get("gender") or "",
+                 "age": v.get("age") or (v.get("labels") or {}).get("age") or "", "category": v.get("category") or "",
+                 "desc": (v.get("description") or (v.get("labels") or {}).get("description") or "")[:120], "preview": v.get("preview_url") or ""} for v in vs]
+        if a.json: print(json.dumps(rows, ensure_ascii=False))
+        else:
+            for v in rows: print(v["id"], v["name"], v["gender"], v["age"], v["desc"][:60], v["preview"])
     elif a.cmd == "tts":
         tts(a.text, a.out, a); print(a.out, round(duration(a.out), 2), "s")
     elif a.cmd == "lines":

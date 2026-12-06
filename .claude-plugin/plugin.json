@@ -1,6 +1,6 @@
 {
   "name": "bible-journey-motion",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "성경 인물의 여정을 실측 고도 그래프와 3D 위성 지형 지도가 함께 움직이는 3분 모션 그래픽 영상으로 만드는 스킬. 고도에 따라 걷는 속도와 카메라가 바뀌고, 짧은 여정은 낮과 밤을 나누며, 한국어 나레이션과 배경음악을 넣는다.",
   "author": {
     "name": "paul4you-isaac"
